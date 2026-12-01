@@ -6,6 +6,7 @@ One file per piece of work. Status values: Draft, Approved, In progress, Built (
 |---|---|---|---|
 | [migration.md](migration.md) | Approved | | Order of work to a first end-to-end release. Phases 0 and 1 done. |
 | [electrical-core.md](electrical-core.md) | Done (ADR-004, PR #2) | `phase-1-electrical-core` | Phase 1, closed 2026-11-11. |
+| [topology.md](topology.md) | Draft | `phase-2a-topology` | Phase 2a: topology as data. Questions open. |
 
 ## How work is split between sessions
 
