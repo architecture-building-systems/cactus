@@ -1,8 +1,8 @@
 # Standard report (PDF) plan
 
-Status: Draft
+Status: Approved
 Date: 2026-12-01. Code checked at cactus `example-zurich-street` (from `build-v0.1` 6ba5e30, plus the ADR-007 Radiance change).
-Branch for the work: `report`
+Branch for the work: `report`, created from `example-zurich-street` (it needs ADR-007 and the example)
 Depends on: `build-v0.1.md` (Built), ADR-007.
 
 ## 1. What the code says
@@ -37,15 +37,16 @@ The reader accepts versions 1 and 2; the report needs 2.
 
 **Page 1 (A4 portrait, 12-column grid, 15 mm margins, one typeface in two weights, flush left).**
 1. Title band: project title, site (lat, lon), weather file, date, CACTUS version.
-2. Key figures, one row: annual energy (kWh), specific yield (kWh/kWp), installed power (kWp), modules / cells, shading loss (if an unshaded run is given), gain of the best wiring over the first.
+2. Key figures, one row, kept basic (Justin, question 3): annual energy (kWh), specific yield (kWh/kWp), installed power (kWp), peak hourly power (kW), shading loss (if an unshaded run is given), gain of the best wiring over the first.
 3. Wiring comparison: horizontal bars, energy per run, labels and percentages on the bars.
 4. Monthly energy: bars for the main run, a line for each compared run.
-5. Surface map: each surface unfolded into its own plane (cells projected onto the plane's horizontal and up-slope axes), modules drawn as rectangles coloured by `ideal_kwh` when present, otherwise by irradiation. One shared colour scale with a labelled bar.
+4a. Hourly production: day x hour heatmap of array power for the main run (moved from the appendix to page 1, Justin, question 3).
+5. Surface map: each surface unfolded into its own plane (cells projected onto the plane's horizontal and up-slope axes), modules drawn as rectangles coloured by annual effective irradiation in kWh/m2a (Justin, question 4). One shared colour scale with a labelled bar.
 6. Footer: assumptions (Radiance method and settings, angular loss, temperature model, inverter and optimiser efficiencies from the topology), warnings from the run, input hashes.
 
-**Appendix (pages 2+).** Per-converter energy table (string, optimiser or MPPT), per-module table (name, surface, irradiation, energy), day x hour heatmap of array power, component counts, carbon block if factors are passed.
+**Appendix (pages 2+).** Per-converter energy table (string, optimiser or MPPT), per-module table (name, surface, irradiation, energy when module-level), shaded against unshaded monthly per compared run, component counts, carbon block if factors are passed.
 
-**Style.** Black on white, one accent colour for the main run, a perceptually uniform sequential map (viridis-like but lighter at the low end), no chart borders, thin rules between blocks, numbers right-aligned with thin-space thousands separators. All sizes on a 4 mm baseline grid.
+**Style.** Neutral (Justin, question 2): black, one mid grey and one light grey; the main run in black, compared runs in greys; the map in a single-hue grey-to-black sequential scale (light = low), no chart borders, thin rules between blocks, numbers right-aligned with thin-space thousands separators. All sizes on a 4 mm baseline grid.
 
 Rejected: HTML first (another dependency and a browser to print); LaTeX (not installed on student machines); reportlab (more code for the same charts); Rhino captures (Justin's direction away from Rhino).
 
@@ -55,7 +56,7 @@ Rejected: HTML first (another dependency and a browser to print); LaTeX (not ins
 - `src/cactus/analysis.py`: results version 2 fields; reader for 1 and 2.
 - `src/cactus/simulate.py` / `conditions.py` only if needed to carry per-module irradiation into the result.
 - `src/cactus/report/__init__.py`, `layout.py` (grid and blocks), `figures.py` (each block as a function on an Axes), `unfold.py` (2D surface unfolding).
-- `src/cactus/data/fonts/` with Inter Regular and SemiBold and `OFL.txt`, if Justin agrees (question 1).
+- `src/cactus/data/fonts/` with Inter Regular and SemiBold and `OFL.txt` (Justin, question 1).
 - `src/cactus/cli.py`: `report` subcommand.
 - `pyproject.toml`: `[project.optional-dependencies] report = ["matplotlib"]`; `pypdf` in the dev group.
 - `examples/zurich_street/`: write `report.pdf` from its runs.
@@ -71,6 +72,7 @@ Rejected: HTML first (another dependency and a browser to print); LaTeX (not ins
 - `test_results_v1_still_read`.
 - `test_unfold_facade_and_roof`: the Zurich street geometry unfolds F1 to a 24 x 1 strip (width 21.46 m, height 0.665 m, within 1 mm) and the roof to 12 x 4.
 - `test_report_pdf`: report from the example's runs: page count 2 or more; page 1 text contains the main run's annual kWh as printed, every compare label, the weather file name and CACTUS version.
+- `test_hourly_heatmap_sums`: the heatmap's values summed times hours_per_step equal annual energy (rel 1e-9).
 - `test_report_refuses_mismatched_layouts`.
 
 ### 4.4 Out of scope
@@ -92,6 +94,14 @@ ADR-008: results file version 2 (hourly series, per-module irradiation, input ha
 3. Does the key-figures row need anything else for students (for example self-consumption, which needs a load profile and is not in CACTUS)?
 4. Units for irradiation on the map: kWh/m2 per year (proposed) or as a share of the best module?
 5. Should the example commit its `report.pdf`, or only the script that makes it (proposed: only the script; PDFs are build output)?
+
+Answers (Justin, 2026-12-01):
+1. Ship Inter.
+2. Neutral colours.
+3. Keep it basic: overall productivity, hourly production, shading. (Peak power and the hourly heatmap added to page 1.)
+4. kWh/m2a.
+5. Commit only the script; the PDF is build output.
+
 
 ## 8. Build report
 Filled in by the building session.
