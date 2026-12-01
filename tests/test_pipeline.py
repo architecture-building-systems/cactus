@@ -1,6 +1,7 @@
 """Phases 3 to 8: devices, layout, weather, conditions, simulation, analysis,
 panelizer, Radiance runner (faked), CLI, Grasshopper helpers, legacy reader."""
 
+import dataclasses
 import json
 import pickle
 import sys
@@ -144,7 +145,14 @@ def test_library_and_datasheet_fit():
         n_series=24,
         n_bypass=2,
     )
-    assert fit.cell == TS.cell
+    # The fit is a numerical root find: its last digits differ between platforms
+    # (BLAS, scipy builds), so compare with a tolerance, not exactly.
+    for field in dataclasses.fields(TS.cell):
+        assert getattr(fit.cell, field.name) == pytest.approx(
+            getattr(TS.cell, field.name), rel=1e-6
+        ), field.name
+    assert fit.circuit == TS.circuit
+    assert module_type_mpp(fit)[2] == pytest.approx(module_type_mpp(TS)[2], rel=1e-6)
     with pytest.raises(ValueError):
         devices.bypass_circuit(24, n_bypass=5)
     with pytest.raises(ValueError):
