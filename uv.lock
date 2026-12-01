@@ -500,7 +500,9 @@ version = "0.0.1"
 source = { editable = "." }
 dependencies = [
     { name = "numpy" },
+    { name = "pandas" },
     { name = "pvlib" },
+    { name = "scipy" },
 ]
 
 [package.dev-dependencies]
@@ -512,7 +514,9 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "numpy" },
+    { name = "pandas" },
     { name = "pvlib" },
+    { name = "scipy" },
 ]
 
 [package.metadata.requires-dev]

@@ -9,8 +9,13 @@ requires-python = ">=3.13"
 authors = [{ name = "Justin McCarty" }]
 dependencies = [
     "numpy",
+    "pandas",
     "pvlib",
+    "scipy",
 ]
+
+[project.scripts]
+cactus = "cactus.cli:main"
 
 [dependency-groups]
 dev = [
@@ -27,3 +32,12 @@ packages = ["src/cactus"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff.lint]
+# Invalid input of any kind raises ValueError (AGENTS.md, Don't list), including
+# a value of the wrong type in a layout or topology file.
+extend-ignore = ["TRY004"]
+
+[tool.ruff.lint.per-file-ignores]
+# Grasshopper component scripts: inputs are globals injected by Grasshopper.
+"grasshopper/component_*.py" = ["F821"]

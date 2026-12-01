@@ -49,6 +49,15 @@ class IVCurve:
         object.__setattr__(self, "current", current)
         object.__setattr__(self, "voltage", voltage)
 
+    @classmethod
+    def _trusted(cls, current: np.ndarray, voltage: np.ndarray) -> "IVCurve":
+        """Build without validation. Only for results that are valid by
+        construction (a sum of valid curves on a shared grid)."""
+        curve = object.__new__(cls)
+        object.__setattr__(curve, "current", current)
+        object.__setattr__(curve, "voltage", voltage)
+        return curve
+
 
 def current_grid(lo: float, hi: float, n_points: int = 600) -> np.ndarray:
     """Current grid of ``n_points`` from ``lo`` to ``hi`` that contains 0 A exactly.
@@ -78,6 +87,36 @@ def bypass(curve: IVCurve, diode_voltage: float = 0.5) -> IVCurve:
     return IVCurve(curve.current, np.maximum(curve.voltage, -diode_voltage))
 
 
+def blocking(
+    curve: IVCurve, forward_voltage: float = 0.5, reverse_voltage: float = 1000.0
+) -> IVCurve:
+    """Ideal blocking diode in series with ``curve``.
+
+    Above the curve's open-circuit voltage the diode blocks: the result leaks
+    at most ``1e-6`` of the curve's top current up to ``reverse_voltage``
+    above the open-circuit voltage, so it never limits the voltage range a
+    ``parallel`` connection shares. The curve's own reverse-bias samples are
+    dropped. At non-negative current the voltage is the curve's minus
+    ``forward_voltage``. ``curve.current`` must contain 0.0 A.
+    """
+    if forward_voltage < 0:
+        raise ValueError(f"forward_voltage must be >= 0, got {forward_voltage}")
+    if reverse_voltage <= 0:
+        raise ValueError(f"reverse_voltage must be > 0, got {reverse_voltage}")
+    if curve.current[-1] <= 0:
+        raise ValueError("a blocked curve needs positive current")
+    zero = np.flatnonzero(curve.current == 0.0)
+    if zero.size != 1:
+        raise ValueError("a blocked curve's current must contain 0.0 A")
+    k = int(zero[0])
+    leak = 1e-6 * curve.current[-1]
+    current = np.concatenate([[-leak], curve.current[k:]])
+    voltage = np.concatenate(
+        [[curve.voltage[k] + reverse_voltage], curve.voltage[k:] - forward_voltage]
+    )
+    return IVCurve(current, voltage)
+
+
 def series(curves: Sequence[IVCurve], n_points: int = 600) -> IVCurve:
     """Curves in series: voltages added at equal current.
 
@@ -97,6 +136,11 @@ def series(curves: Sequence[IVCurve], n_points: int = 600) -> IVCurve:
             "zero and positive current"
         )
     grid = current_grid(lo, hi, n_points)
+    if all(
+        c.current.size == grid.size and np.array_equal(c.current, grid) for c in curves
+    ):
+        # Every operand is already on this grid: adding voltages is exact.
+        return IVCurve._trusted(grid, np.sum([c.voltage for c in curves], axis=0))
     # grid lies inside every operand's current range: no end value is repeated.
     voltage = sum(np.interp(grid, c.current, c.voltage) for c in curves)
     return IVCurve(grid, voltage)

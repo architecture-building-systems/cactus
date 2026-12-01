@@ -1,6 +1,6 @@
 # Topology as data plan (phase 2a)
 
-Status: Draft
+@@
 Date: 2026-11-11. Code checked at cactus `main` 3bb2762.
 Branch for the work: `phase-2a-topology`
 Depends on: `electrical-core.md` (Done)
@@ -245,11 +245,22 @@ The one property the 2a tree must have: a node can mark a boundary where the sol
 Sketch, a string of optimised modules on one inverter input:
 
 ```python
-Converter(kind="string-inverter", window=(60.0, 500.0),
-    child=Series(children=tuple(
-        Converter(kind="optimiser", efficiency=0.985,
-                  child=Module(name=f"A{k:02d}", module_type="teraslate-110", first_cell=24 * k))
-        for k in range(12))))
+Converter(
+    kind="string-inverter",
+    window=(60.0, 500.0),
+    child=Series(
+        children=tuple(
+            Converter(
+                kind="optimiser",
+                efficiency=0.985,
+                child=Module(
+                    name=f"A{k:02d}", module_type="teraslate-110", first_cell=24 * k
+                ),
+            )
+            for k in range(12)
+        )
+    ),
+)
 ```
 
 What 2a deliberately does not decide: the `Converter` fields and kinds; efficiency models; how a series of optimisers shares voltage and current, and what happens at their output limits; AC versus DC addition; whether a string MPPT is a node or a property of a parallel bus input; the "string outside a converter's voltage window" warning; converter counts for carbon. ADR-003 (section 6) marks these as 2b's.
@@ -377,13 +388,26 @@ ADR-003: Topology as one description for the electrical solve and the component 
 7. TeraSlate: 24 cells all in series and two bypass diodes over 12 cells each. The data file gives "24 cells, 2 bypass diodes" but not the split. Can you confirm from the module?
 8. ADR-003 written when 2a closes and amended when 2b closes, rather than once at the end of 2b?
 
+Answers (2026-12-01). Justin said "finish the entire build" without answering these; the build took the recommended option for each. Review them with `build-v0.1.md` section 9.
+
+1. Default taken: R2 synthetic; measured string deferred to V1.
+2. Default taken: 2 % spread.
+3. Default taken: version field. Since phase 2b the written version is 1 (adds converters); version 0 is still read.
+4. Default taken: raise `ParallelRangeError` only when the maximum power point is on the edge.
+5. Default taken: one grid per tree and time step.
+6. Default taken: ideal blocking diode, 0.5 V, 1000 V, leakage 1e-6.
+7. Still an assumption: TeraSlate bypass groups 12 and 12.
+8. Changed: ADR-003 written once, covering 2a and 2b, because both were built together.
+
 ## 9. Build report
 
-Filled in by the building session.
-
-- Date, model, branch, last commit:
-- What was built:
+- Date, model, branch: 2026-12-01, Claude Opus 5.5 in Cowork; branch `phase-2a-topology`.
+- What was built: everything in 5.1 and 5.2; all tests in 5.3 (in `tests/topology/test_topology.py`, with the R2 builders in `tests/topology/topology_cases.py`).
+- Measured against 3.7: every R2 case within the stated tolerances (module 110.15 W, R2a-u 1321.85 W, R2a-s 1262.72 W, R2b 1130.2 W, R2c 1138.3 W, RC raises, RC-b 4406.0 W, D001 451.0 W).
 - Deviations from the brief:
-- Checks run (paste summary lines) and checks not run:
-- Questions back to planning:
-- Notes on things seen but not changed:
+  1. Test helpers are in `topology_cases.py`, not `conftest.py`: two `conftest.py` files in sibling test folders without packages collide on import.
+  2. `Topology` warnings use `stacklevel=3` so they point at the caller, not the dataclass `__init__`.
+  3. `pyproject.toml` gained a ruff section: ruff 0.17's default rules flag `ValueError` for wrong types (`TRY004`); the project raises `ValueError` for every invalid input, so the rule is ignored.
+  4. Phase 2b, built in the same session, added the `Converter` node, `solve_power` and `module_powers`, and changed the topology JSON version to 1 (version 0 is still read). `cell.py` and `curve.py` were changed for speed (`build-v0.1.md` 5.1); results are unchanged to 2e-15 V.
+- Checks: `uv run pytest -q` 88 passed (whole repo at the end of the build); ruff clean. Not run on the Mac.
+- Questions back to planning: section 8, items 1 to 7 are defaults to confirm.

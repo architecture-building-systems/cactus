@@ -4,9 +4,10 @@ One file per piece of work. Status values: Draft, Approved, In progress, Built (
 
 | Plan | Status | Branch | Notes |
 |---|---|---|---|
-| [migration.md](migration.md) | Approved | | Order of work to a first end-to-end release. Phases 0 and 1 done. |
+| [migration.md](migration.md) | Approved | | Order of work to a first end-to-end release. Phases 0 and 1 done; 2a to 8 built. |
 | [electrical-core.md](electrical-core.md) | Done (ADR-004, PR #2) | `phase-1-electrical-core` | Phase 1, closed 2026-11-11. |
-| [topology.md](topology.md) | Draft | `phase-2a-topology` | Phase 2a: topology as data. Questions open. |
+| [topology.md](topology.md) | Built (awaiting review) | `build-v0.1` | Phase 2a. Questions in section 8 answered with defaults, to confirm. |
+| [build-v0.1.md](build-v0.1.md) | Built (awaiting review) | `build-v0.1` | Phases 2b to 8 in one plan (Justin, 2026-12-01: "finish the entire build"). Decisions to review in section 9; not done in section 10. |
 
 ## How work is split between sessions
 

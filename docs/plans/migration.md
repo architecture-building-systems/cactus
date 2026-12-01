@@ -1,9 +1,13 @@
 # Migration from IPV_Workbench to CACTUS
 
-Status: Approved (phase order approved by Justin 2026-11-10; phases 0 and 1 done, PRs #1 to #3; phase 2 split into 2a and 2b by Justin 2026-11-11; each later phase has its own plan)
+Status: Approved. Phases 0 and 1 done (PRs #1 to #3); phases 2a to 8 built 2026-12-01 on branch `build-v0.1`, awaiting review (`topology.md`, `build-v0.1.md`).
 Date: 2026-11-10. Code checked at IPV_Workbench `v1_dev` 2c5486b and cactus `main` cc3e927.
 
 Detail behind the findings is in the claude.ai Project "CACTUS": `claude/ipv-workbench-review-2026-11-10.md` and `claude/shade-happens-review-2026-11-10.md`.
+
+## 0. Goal (Justin, 2026-12-01)
+
+CACTUS is, in this order: (2) a design tool for students and practitioners, (1) a research instrument, (3) a design-space explorer. Consequences: speed is a requirement, a path without Radiance and without Rhino exists, and every number stays defensible. Justin asked to finish the whole build in one session; see `build-v0.1.md` section 0.
 
 ## 1. What the code says
 
@@ -59,7 +63,7 @@ Rejected alternatives: a full custom design GUI first (rebuilds 3D geometry auth
 | 0 | Bootstrap: AGENTS.md, CLAUDE.md, ADR-000, plans, pyproject for uv and Python 3.13, empty package | repo root, `docs/` | package imports |
 | 1 | Electrical core: cell IV curve; series assembly with per-group bypass and fold kept; parallel assembly; maximum power point | `src/cactus/electrical/` | invariants 1 to 4; R1 |
 | 2a | Topology as data: series/parallel tree, bypass and blocking diodes, warning checks, parallel range check, JSON (plan `topology.md`) | `src/cactus/topology/` | invariant 7; R2 |
-| 2b | Converters: module optimisers, per-string MPPT, microinverters, central inverter window; voltage-window warning | `src/cactus/topology/` | R2 with converters |
+| 2b | (built, `build-v0.1.md` 2) Converters: module optimisers, per-string MPPT, microinverters, central inverter window; voltage-window warning | `src/cactus/topology/` | R2 with converters |
 | 3 | Data model, layout file format, one-off reader for the legacy panelizer pickle | `src/cactus/model/`, `src/cactus/io/` | round trip of a legacy export |
 | 4 | Effective irradiance and cell temperature; sensor-to-cell mapping; R3 re-run from stored Radiance results | `src/cactus/irradiance/`, `src/cactus/thermal/` | invariants 5 and 6; R3 against the simple model |
 | 5 | Radiance 2-phase runner | `src/cactus/irradiance/` | one surface against stored results |
