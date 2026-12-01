@@ -1,0 +1,13 @@
+# Example: Zurich street canyon
+
+A whole CACTUS scenario: a 5-storey block facing south onto a 15 m street, a 7-storey block across the street, balconies on the facade, PV in the facade spandrels and on the roof. Three wirings are compared, each with and without shading: one central inverter, one MPPT input per string, and an optimiser on every module. See `scenario.py` for the geometry and assumptions.
+
+```
+uv run python examples/zurich_street/scenario.py OUT
+uv run python examples/zurich_street/run.py OUT --weather zrh.epw --radiance-bin /usr/local/radiance/bin --quick
+uv run python examples/zurich_street/run.py OUT --weather zrh.epw --radiance-bin /usr/local/radiance/bin
+```
+
+`--quick` runs Radiance with one ambient bounce to check the scene; drop it for the full run (five bounces). Add `--processes N` to let Radiance use N cores and `--workers N` for the electrical solve. `--sun-method dds` uses DDS sun coefficients instead of the traced sun (ADR-007). The Radiance results in `OUT/radiance/` are reused by later runs. In Rhino 8, `draw_rhino.draw(doc, "OUT/geometry.json", "OUT/modules.json")` draws the scene and colours each module by its annual energy.
+
+Results: `results.md`.
