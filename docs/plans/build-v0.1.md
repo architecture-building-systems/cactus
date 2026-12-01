@@ -104,6 +104,8 @@ Two daylight-coefficient runs on the layout's cell points (moved 0.01 m along th
 
 **Not run against real Radiance.** Tests check the WEA, sky files, command order and output parsing with faked tools. The first real run is in section 10.
 
+**Superseded 2026-12-01 by ADR-007.** The first real run gave zero direct irradiance (`-ab 0` with point sensors). The runner is now the two-phase DDS with a traced sun (DDS sun coefficients as fallback).
+
 **Defaults taken:** MF:6 sun patches instead of a separate sun-disc run (DDS): simpler, with the known patch-smearing of the sun; ambient settings `-ab 5 -ad 10000 -lw 1e-4`.
 
 ## 8. Phases 6 to 8
@@ -121,7 +123,7 @@ Two daylight-coefficient runs on the layout's cell points (moved 0.01 m along th
 4. Phase 1 code changed for speed (section 5.1).
 5. Layout file in JSON with library references; `module_specs` defaults (NOCT 45, a_r 0.17).
 6. Conditions: Ross/NOCT, isotropic diffuse angular loss, nearest sensor.
-7. Radiance: MF:6 sun patches, not DDS.
+7. Radiance: MF:6 sun patches, not DDS. (Wrong: gave zero direct; replaced by ADR-007.)
 8. Sampling by whole days (`--every-day`), because sampling every Nth hour aliases with the day (every 24th hour is always midnight; found when an R3 trial returned 0 kWh).
 9. No default carbon factors.
 10. Cell order in the panelizer: by columns.

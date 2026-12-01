@@ -4,6 +4,7 @@ panelizer, Radiance runner (faked), CLI, Grasshopper helpers, legacy reader."""
 import dataclasses
 import json
 import pickle
+import shutil
 import sys
 import warnings
 from pathlib import Path
@@ -345,37 +346,135 @@ def test_radiance_files(weather, tmp_path):
         radiance._tool("definitely-not-a-radiance-tool", None)
 
 
-def test_radiance_pipeline_with_fake_tools(weather, tmp_path, monkeypatch):
+def test_radiance_matrix_and_scene_checks(tmp_path):
+    m = np.arange(12, dtype=float).reshape(3, 4)
+    assert np.array_equal(
+        radiance.read_matrix(radiance.write_matrix(tmp_path / "m", m)), m
+    )
+    (tmp_path / "a.mtx").write_text("#?RADIANCE\nFORMAT=ascii\n\n1 2\n3 4\n")
+    assert radiance.read_matrix(tmp_path / "a.mtx").tolist() == [[1, 2], [3, 4]]
+    opaque = tmp_path / "opaque.rad"
+    opaque.write_text(
+        "void plastic glass 0 0 5 .2 .2 .2 0 0\nglass polygon p 0 0 9 0 0 0 1 0 0 1 1 0\n"
+    )
+    assert radiance.transmitting_materials([opaque]) == []  # "glass" only as a name
+    glazed = tmp_path / "glazed.rad"
+    glazed.write_text("void glass pane 0 0 3 .9 .9 .9\n")
+    assert radiance.transmitting_materials([glazed]) == ["glazed.rad: glass pane"]
+    generated = tmp_path / "gen.rad"
+    generated.write_text("!genbox grey b 1 1 1\n")
+    assert len(radiance.transmitting_materials([generated])) == 1
+    with pytest.raises(ValueError, match="-ab 1"):
+        radiance.RadianceSettings(direct_sky=("-ab", "0"))
+    with pytest.raises(ValueError, match="sun_method"):
+        radiance.RadianceSettings(sun_method="fast")
+
+
+def _fake_radiance(monkeypatch, n_cells, visibility=1.0):
+    """Fake tools: total 150, direct sky 100 (so diffuse 50) and rtrace visibility."""
+    calls = []
+
+    def fake_run(cmd, stdout_path=None, stdin_path=None, input_bytes=None, env=None):
+        calls.append(Path(cmd[0]).name)
+        if stdout_path is None:  # rtrace: one RGB triple per ray
+            n = len(input_bytes) // 24
+            return np.full(3 * n, visibility, dtype=np.float32).tobytes()
+        name = Path(stdout_path).name
+        if name.endswith(".ill"):
+            value = {"total.ill": 150.0, "direct_sky.ill": 100.0, "sun.ill": 400.0}[
+                name
+            ]
+            radiance.write_matrix(stdout_path, np.full((8760, n_cells), value))
+        else:
+            Path(stdout_path).write_text("")
+        return None
+
+    monkeypatch.setattr(radiance, "_run", fake_run)
+    monkeypatch.setattr(radiance, "_tool", lambda n, b: n)
+    return calls
+
+
+def test_radiance_traced_sun_with_fake_tools(weather, tmp_path, monkeypatch):
     placed = facade(1, 1)
     lay = layout_for(placed, modules_for(placed, TS.name, 24)[0])
     scene = tmp_path / "scene.rad"
     scene.write_text("void plastic grey 0 0 5 .2 .2 .2 0 0\n")
-    calls = []
-
-    def fake_run(cmd, stdout_path=None, stdin_path=None):
-        calls.append(Path(cmd[0]).name)
-        if Path(stdout_path).suffix == ".ill":
-            value = 100.0 if "direct" in Path(stdout_path).name else 50.0
-            body = "\n".join(" ".join([f"{value}"] * 24) for _ in range(8760))
-            Path(stdout_path).write_text("#?RADIANCE\nFORMAT=ascii\n\n" + body + "\n")
-        else:
-            Path(stdout_path).write_text("")
-
-    monkeypatch.setattr(radiance, "_run", fake_run)
-    monkeypatch.setattr(radiance, "_tool", lambda n, b: n)
+    calls = _fake_radiance(monkeypatch, 24)
+    settings = radiance.RadianceSettings(rays_per_call=5000)  # several rtrace calls
     direct, diffuse = radiance.annual_irradiance(
-        lay, weather, [scene], tmp_path / "rad"
+        lay, weather, [scene], tmp_path / "rad", settings
     )
+    assert direct.shape == diffuse.shape == (8760, 24)
+    assert float(diffuse.min()) == float(diffuse.max()) == 50.0
+    sun = radiance.sun_vectors(weather.times, weather.site)
+    expected = weather.data["dni"].to_numpy()[:, None] * np.maximum(
+        sun @ lay.cell_normals().T, 0
+    )
+    assert np.allclose(direct, expected, rtol=1e-5, atol=1e-3)
+    assert calls.count("rtrace") > 1 and calls.count("rcontrib") == 0
+    report = json.loads((tmp_path / "rad" / "radiance.json").read_text())
+    assert report["sun_method"] == "trace" and report["clipped"]["values"] == 0
+
+
+def test_radiance_auto_uses_dds_for_glass(weather, tmp_path, monkeypatch):
+    placed = facade(1, 1)
+    lay = layout_for(placed, modules_for(placed, TS.name, 24)[0])
+    scene = tmp_path / "scene.rad"
+    scene.write_text("void glass pane 0 0 3 .9 .9 .9\n")
+    calls = _fake_radiance(monkeypatch, 24)
+    direct, _ = radiance.annual_irradiance(lay, weather, [scene], tmp_path / "rad")
     assert (
-        direct.shape == (8760, 24)
-        and float(direct.max()) == 100.0
-        and float(diffuse.min()) == 50.0
+        float(direct.max()) == 400.0
+        and calls.count("rcontrib") == 1
+        and "rtrace" not in calls
     )
-    assert (
-        calls[0] == "oconv"
-        and calls.count("rfluxmtx") == 2
-        and calls.count("rmtxop") == 2
+    assert (tmp_path / "rad" / "suns.rad").read_text().startswith("void light solar")
+    with pytest.raises(ValueError, match="transmitting"):
+        radiance.annual_irradiance(
+            lay,
+            weather,
+            [scene],
+            tmp_path / "rad2",
+            radiance.RadianceSettings(sun_method="trace"),
+        )
+
+
+@pytest.mark.skipif(shutil.which("rtrace") is None, reason="Radiance is not installed")
+def test_radiance_real_open_plane_and_wall(weather, tmp_path):
+    """With Radiance: an open plane gets DNI x cos every hour; a wall in front gets
+    none from the front; the traced and DDS sun agree on the annual total."""
+    placed = facade(1, 1)
+    lay = layout_for(placed, modules_for(placed, TS.name, 24)[0])
+    ground = tmp_path / "ground.rad"
+    ground.write_text(
+        "void plastic grey 0 0 5 .2 .2 .2 0 0\n"
+        "grey polygon g 0 0 12 -50 -50 -0.5 50 -50 -0.5 50 50 -0.5 -50 50 -0.5\n"
     )
+    fast = radiance.RadianceSettings(
+        total=("-ab", "1", "-ad", "256"), direct_sky=("-ab", "1", "-ad", "256")
+    )
+    direct, _ = radiance.annual_irradiance(
+        lay, weather, [ground], tmp_path / "open", fast
+    )
+    sun = radiance.sun_vectors(weather.times, weather.site)
+    expected = weather.data["dni"].to_numpy()[:, None] * np.maximum(
+        sun @ lay.cell_normals().T, 0
+    )
+    assert np.allclose(direct, expected, rtol=1e-4, atol=1e-2)
+    dds = dataclasses.replace(fast, sun_method="dds")
+    direct_dds, _ = radiance.annual_irradiance(
+        lay, weather, [ground], tmp_path / "dds", dds
+    )
+    assert direct_dds.sum() == pytest.approx(direct.sum(), rel=0.03)
+    wall = tmp_path / "wall.rad"  # 20 m high, 20 m wide, 2 m south of the facade
+    wall.write_text(
+        ground.read_text()
+        + "grey polygon w 0 0 12 -10 -2 -1 10 -2 -1 10 -2 20 -10 -2 20\n"
+    )
+    blocked, _ = radiance.annual_irradiance(
+        lay, weather, [wall], tmp_path / "wall", fast
+    )
+    assert blocked.sum() < 0.05 * direct.sum()
 
 
 # --- CLI and Grasshopper helpers ------------------------------------------------------------

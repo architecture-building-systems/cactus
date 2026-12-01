@@ -52,7 +52,7 @@ src/cactus/layout.py             Layout, Site, ModuleSpec; layout file (cactus-l
 src/cactus/weather.py            EPW reader (time-zone aware, mid-hour), solar position
 src/cactus/conditions.py         cell irradiance (sensor mapping, angular loss) and temperature; unshaded mode
 src/cactus/simulate.py           simulate: every lit hour, in processes
-src/cactus/radiance.py           annual direct and diffuse irradiance at cells with Radiance (not yet run for real)
+src/cactus/radiance.py           annual direct and diffuse irradiance at cells with Radiance: two-phase DDS, traced or DDS sun (ADR-007)
 src/cactus/analysis.py           summary, results file (cactus-results v1), embodied carbon, carbon payback
 src/cactus/panelizer.py          modules on rectangular surfaces, without Rhino
 src/cactus/legacy.py             one-off reader for IPV_Workbench panelizer pickles
