@@ -11,7 +11,11 @@ if folder not in sys.path:
     sys.path.append(folder)
 import cactus_gh
 
-s, module_kwh = cactus_gh.read_results(results_path, names)
-energy_kwh = s["energy_kwh"]
-specific_yield = s["specific_yield_kwh_per_kwp"]
-summary = json.dumps(s, indent=1)
+energy_kwh = specific_yield = module_kwh = summary = None
+if results_path:  # empty until CACTUS Run has finished
+    s, module_kwh = cactus_gh.read_results(
+        str(results_path), [str(n) for n in names] if names else None
+    )
+    energy_kwh = s["energy_kwh"]
+    specific_yield = s["specific_yield_kwh_per_kwp"]
+    summary = json.dumps(s, indent=1)

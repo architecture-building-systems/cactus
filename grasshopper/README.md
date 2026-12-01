@@ -13,4 +13,10 @@ Set up: install uv, clone cactus, run `uv sync` in it once. In Grasshopper, plac
 
 Cell order: cells of a module are listed in the order of its module type's circuit. For the built-in types made with `bypass_circuit`, consecutive cells form the bypass groups; with cells numbered column by column (left to right, bottom to top in each column, as `cactus.panelizer` does) each bypass group is a set of whole columns.
 
-Not tested inside Rhino yet (2026-12-01). The shared module is tested with plain Python.
+Tested in Rhino 8 for macOS (Python 3.9.10) on 2026-12-01: the three components on a Grasshopper canvas, fed by a sample facade of 8 modules, wrote the layout, ran CACTUS through uv (`~/.local/bin/uv` must be on Rhino's PATH; it was) and returned 774 kWh/year and 96.7 kWh per module, the same as the command line. Not tested on Windows.
+
+Notes from that test:
+
+- Points reach a script input without a type hint as Guids of document objects. The Layout component converts Guids, Point3d and Vector3d itself, so no type hints are needed.
+- Text from a Panel arrives as a string; the components convert `area` and `every_day` themselves.
+- Leave "Avoid marshalling" off (the default for a component placed by hand), so that list outputs such as `module_kwh` come out as lists.

@@ -19,17 +19,28 @@ import sys
 if folder not in sys.path:
     sys.path.append(folder)
 import cactus_gh
+import rhinoscriptsyntax as rs
 
-pts = [[[p.X, p.Y, p.Z] for p in branch] for branch in cells.Branches]
-nrm = [[v.X, v.Y, v.Z] for v in normals]
+
+def _xyz(item, coerce):
+    """[x, y, z] from a Point3d or Vector3d, or from a Guid: Rhino 8 script
+    inputs without a type hint deliver points as Guids of document objects."""
+    if hasattr(item, "X"):
+        return [item.X, item.Y, item.Z]
+    value = coerce(item, True)
+    return [value.X, value.Y, value.Z]
+
+
+pts = [[_xyz(p, rs.coerce3dpoint) for p in branch] for branch in cells.Branches]
+nrm = [_xyz(v, rs.coerce3dvector) for v in normals]
 doc = cactus_gh.build_layout(
-    list(names),
+    [str(n) for n in names],
     pts,
     nrm,
-    module_type,
-    wiring,
-    string_ids=list(strings) if strings else None,
-    area=area,
+    str(module_type),
+    str(wiring),
+    string_ids=[str(s) for s in strings] if strings else None,
+    area=float(area) if area not in (None, "") else None,
 )
-layout_path = cactus_gh.write_json(doc, path)
+layout_path = cactus_gh.write_json(doc, str(path))
 message = f"{len(pts)} modules, {sum(len(b) for b in pts)} cells"

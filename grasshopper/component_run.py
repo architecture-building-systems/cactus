@@ -17,18 +17,20 @@ if folder not in sys.path:
 import cactus_gh
 
 results_path, log = None, "set run to True"
-if run:
+if run and not layout_path:
+    log = "no layout_path yet: check the CACTUS Layout component"
+elif run:
     cmd = cactus_gh.run_command(
-        cactus_project,
-        layout_path,
-        weather,
-        out_dir,
-        mode or "unshaded",
-        every_day or 1,
+        str(cactus_project),
+        str(layout_path),
+        str(weather),
+        str(out_dir),
+        str(mode or "unshaded"),
+        int(every_day or 1),
         sensors,
         direct,
         diffuse,
     )
     code, log = cactus_gh.run(cmd)
     if code == 0:
-        results_path = os.path.join(out_dir, "results.json")
+        results_path = os.path.join(str(out_dir), "results.json")
