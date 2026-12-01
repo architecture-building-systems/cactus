@@ -142,3 +142,4 @@ Two daylight-coefficient runs on the layout's cell points (moved 0.01 m along th
 - Checks run, Python 3.13.18, pvlib 0.16.1, numpy 2.5.4, ruff 0.17.4: `uv run pytest -q`: 88 passed; `uv run ruff check`: All checks passed; `uv run ruff format --check`: clean.
 - Not run: anything on the Mac; real Radiance; Grasshopper in Rhino.
 - Questions back to planning: section 9.
+- 2026-12-01, after Justin's Mac run went green (88 passed): `grasshopper/cactus_gh.py` run inside Rhino 8 (Python 3.9.10, macOS) through the Rhino connector. It built a layout for 8 modules on a south facade from RhinoCommon points, wrote it, ran `uv run --project <cactus> cactus run --unshaded --every-day 7` (uv found at `~/.local/bin/uv`, on Rhino's PATH) and read the results: exit 0 in 3.0 s, 774.0 kWh/year, 878 kWh/kWp, 96.7 kWh per module. Not yet tested: the three component scripts placed on a Grasshopper canvas (Justin's canvas was open with his own work, so nothing was placed on it).
