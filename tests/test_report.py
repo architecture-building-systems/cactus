@@ -10,13 +10,14 @@ import numpy as np
 import pytest
 
 from cactus import __version__, analysis, cli
+from cactus.carbon import read_intensity
 from cactus.conditions import CellConditions, conditions_unshaded
 from cactus.layout import read_layout, write_layout
 from cactus.panelizer import make_layout, modules_for
 from cactus.report import make_report
 from cactus.report.figures import format_kwh, heatmap_matrix
 from cactus.report.unfold import unfold
-from cactus.simulate import simulate
+from cactus.simulate import module_mean_irradiance, simulate
 from cactus.topology import Topology
 from cactus.weather import read_weather
 
@@ -46,6 +47,10 @@ def street(tmp_path_factory):
     day = weather.times.day_of_year.to_numpy()
     hours = np.flatnonzero((day - 1) % EVERY_DAY == 0)
     hps = len(weather.times) / len(hours)
+    intensity_file = d / "grid_85.csv"
+    intensity_file.write_text("gCO2e-kWh\n85\n")
+    intensity, info = read_intensity(intensity_file, weather)
+    factors = analysis.load_embodied()
     files = {}
     for wiring, root in scenario.wirings(mods).items():
         with warnings.catch_warnings():
@@ -69,11 +74,18 @@ def street(tmp_path_factory):
         if wiring == "central":
             runs["unshaded"] = (unshaded, "unshaded")
         for shading, (cond, source) in runs.items():
-            res = simulate(
-                lay.topology, cond, workers=1, module_level=(wiring == "optimisers")
-            )
+            res = simulate(lay.topology, cond, workers=1, module_detail=True)
             inputs = analysis.run_inputs(epw, lpath, source, every_day=EVERY_DAY)
-            doc = analysis.results_document(res, lay, hps, inputs=inputs)
+            extra = {}
+            if shading == "shaded":
+                extra["unshaded_irradiance"] = module_mean_irradiance(
+                    lay.topology, unshaded.irradiance
+                )
+                extra["unshaded_ideal"] = simulate(
+                    lay.topology, unshaded, workers=1, ideal_only=True
+                ).modules
+                extra["carbon"] = (intensity, info, factors)
+            doc = analysis.results_document(res, lay, hps, inputs=inputs, **extra)
             path = d / f"{wiring}_{shading}.json"
             path.write_text(json.dumps(doc, indent=1, allow_nan=False))
             files[f"{wiring}_{shading}"] = path
@@ -103,8 +115,37 @@ def test_results_v2_fields(street):
     assert inp["irradiance"]["source"] == "sensors"
     assert inp["every_day"] == EVERY_DAY
     central = analysis.read_results(street["files"]["central_shaded"])
-    assert "ideal_kwh" not in next(iter(central["modules"].values()))
     assert "irradiation_kwh_m2" in next(iter(central["modules"].values()))
+
+
+def test_module_detail_and_carbon_fields(street):
+    """T15, T16 (plan docs/plans/report-maps.md, 3.6)."""
+    doc = analysis.read_results(street["files"]["central_shaded"])
+    s, c = doc["summary"], doc["carbon"]
+    mods = doc["modules"].values()
+    assert sum(m["actual_kwh"] for m in mods) == pytest.approx(
+        s["energy_kwh"], rel=1e-6
+    )
+    assert c["system"]["avoided_kg_per_year"] == pytest.approx(
+        0.085 * s["energy_kwh"], rel=1e-9
+    )
+    for m in mods:
+        assert {"embodied_kg", "avoided_kg_per_year", "payback_years"} <= set(m)
+        assert m["irradiation_unshaded_kwh_m2"] > 0 and m["ideal_unshaded_kwh"] > 0
+    facade = [m for m in mods if m["surface"].startswith("F")]
+    # the test halves facade irradiance: the shading loss is about 50 %
+    loss = [
+        1 - m["irradiation_kwh_m2"] / m["irradiation_unshaded_kwh_m2"] for m in facade
+    ]
+    assert np.allclose(loss, 0.5)
+    assert set(c["surfaces"]) == {"F1", "F2", "F3", "F4", "R"}
+    total = c["system"]["embodied_modules_kg"] + c["system"]["embodied_converters_kg"]
+    assert total == pytest.approx(sum(m["embodied_kg"] for m in mods), rel=1e-9)
+    assert c["breakeven_irradiation_kwh_m2"] > 0
+    assert c["intensity"]["resolution"] == "annual"
+    unshaded = analysis.read_results(street["files"]["central_unshaded"])
+    first = next(iter(unshaded["modules"].values()))
+    assert "irradiation_unshaded_kwh_m2" not in first and "carbon" not in unshaded
 
 
 def test_results_v1_still_read(street, tmp_path):
@@ -263,3 +304,39 @@ def test_report_refuses_mismatched_layouts(street, tmp_path):
     bad.write_text(json.dumps(doc))
     with pytest.raises(ValueError, match="module names"):
         make_report(bad, street["dir"] / "layout_central.json", tmp_path / "r.pdf")
+
+
+def test_pivot_norm():
+    """T17."""
+    from cactus.report.figures import pivot_norm
+
+    n = pivot_norm(0, 10, 100)
+    np.testing.assert_allclose(n([0, 10, 55, 100]), [0, 0.5, 0.75, 1])
+    m = pivot_norm(0, 200, 100)
+    assert float(np.max(m([0, 50, 100]))) <= 0.5
+
+
+def test_report_page_two(street, tmp_path):
+    """T18, T19: carbon and shading page."""
+    pypdf = pytest.importorskip("pypdf")
+    f = street["files"]
+    lay = street["dir"] / "layout_central.json"
+
+    def text(main, name):
+        out = make_report(main, lay, tmp_path / name)
+        r = pypdf.PdfReader(out)
+        return [" ".join(p.extract_text().split()) for p in r.pages]
+
+    pages = text(f["central_shaded"], "c.pdf")
+    assert "Carbon payback" in pages[1] and "Shading loss" in pages[1]
+    assert "grid_85.csv" in pages[1] and "break-even" in pages[1]
+    assert "break-even" in pages[0]
+    doc = json.loads(f["central_shaded"].read_text())
+    del doc["carbon"]
+    nocarbon = tmp_path / "nocarbon.json"
+    nocarbon.write_text(json.dumps(doc))
+    pages = text(nocarbon, "n.pdf")
+    assert "Shading loss" in pages[1] and "Carbon payback" not in pages[1]
+    assert "median" in pages[0]
+    pages = text(f["central_unshaded"], "u.pdf")
+    assert "Carbon and shading" not in pages[1]

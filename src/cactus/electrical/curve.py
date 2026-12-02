@@ -196,9 +196,13 @@ def parallel(curves: Sequence[IVCurve], n_points: int = 600) -> IVCurve:
 def max_power_point(curve: IVCurve) -> tuple[float, float, float]:
     """Current, voltage and power at the maximum power point.
 
-    Only points with non-negative current and voltage count. The best sample
-    is refined with a parabola through it and its two neighbours.
-    Returns ``(0.0, 0.0, 0.0)`` if no point has positive power.
+    The curve is piecewise linear between its samples, so power along each
+    segment is a quadratic in the segment parameter; the maximum is taken
+    exactly over all segments whose ends both have non-negative current and
+    voltage. The result is a point on the curve: power equals current times
+    voltage. (A parabola through the best sample and its neighbours, used
+    before, overshoots at bypass kinks.) Returns ``(0.0, 0.0, 0.0)`` if no
+    point has positive power.
     """
     current, voltage = curve.current, curve.voltage
     valid = (current >= 0) & (voltage >= 0)
@@ -206,15 +210,21 @@ def max_power_point(curve: IVCurve) -> tuple[float, float, float]:
     k = int(np.argmax(power))
     if power[k] <= 0:
         return 0.0, 0.0, 0.0
-    if 0 < k < power.size - 1 and valid[k - 1] and valid[k + 1]:
-        v3 = voltage[k - 1 : k + 2]
-        i3 = current[k - 1 : k + 2]
-        if np.ptp(v3) > 0:
-            a = np.polyfit(v3, power[k - 1 : k + 2], 2)
-            if a[0] < 0:
-                v_peak = -a[1] / (2 * a[0])
-                if v3.min() <= v_peak <= v3.max():
-                    # v_peak lies inside the three points; reverse so voltage increases.
-                    i_peak = np.interp(v_peak, v3[::-1], i3[::-1])
-                    return float(i_peak), float(v_peak), float(np.polyval(a, v_peak))
-    return float(current[k]), float(voltage[k]), float(power[k])
+    best = (float(current[k]), float(voltage[k]), float(power[k]))
+    seg = valid[:-1] & valid[1:]
+    i0, v0 = current[:-1][seg], voltage[:-1][seg]
+    di, dv = np.diff(current)[seg], np.diff(voltage)[seg]
+    # p(t) = (i0 + t di)(v0 + t dv); interior maximum where p'(t) = 0 and p'' < 0
+    a = di * dv
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t = np.where(a < 0, -(i0 * dv + v0 * di) / (2 * a), -1.0)
+    inside = (t > 0) & (t < 1)
+    if np.any(inside):
+        ti = t[inside]
+        ii = i0[inside] + ti * di[inside]
+        vi = v0[inside] + ti * dv[inside]
+        pi = ii * vi
+        j = int(np.argmax(pi))
+        if pi[j] > best[2]:
+            best = (float(ii[j]), float(vi[j]), float(pi[j]))
+    return best

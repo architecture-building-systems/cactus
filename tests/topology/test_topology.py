@@ -172,9 +172,12 @@ def test_r2a_uniform():
 
 
 def test_r2a_shaded_block():
-    i, _, p = max_power_point(solve(r2a(), shaded(288), 25.0))
+    curve = solve(r2a(), shaded(288), 25.0)
+    i, _, p = max_power_point(curve)
     assert p == pytest.approx(1262.79, rel=5e-4)
-    assert i == pytest.approx(8.099, abs=0.01)
+    # current at the maximum of the sampled curve: within one grid step of the
+    # smooth value (changed 2026-12-02 with the exact max_power_point; was 0.01 A)
+    assert abs(i - 8.099) <= float(np.max(np.diff(curve.current)))
 
 
 def test_r2b_blocked():
@@ -240,7 +243,10 @@ def test_error_names_node():
 
 def test_module_rated_current():
     i, _, p = module_type_mpp(TS)
-    assert i == pytest.approx(8.098, abs=0.01)
+    # within one step of the module's 600-point cell grid (changed 2026-12-02
+    # with the exact max_power_point; was 0.01 A)
+    grid = cell_current_grid(TS.cell, np.full(TS.n_cells, 1000.0), 25.0, 600)
+    assert abs(i - 8.098) <= float(np.max(np.diff(grid)))
     assert p == pytest.approx(110.16, rel=5e-4)
     assert pvlib_pmp(TERASLATE) == pytest.approx(110.160, abs=1e-3)
 

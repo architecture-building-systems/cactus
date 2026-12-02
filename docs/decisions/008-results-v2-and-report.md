@@ -18,3 +18,6 @@ Rejected alternatives: the report reruns the simulation (slow, duplicates `cactu
 
 ## Implementation (2026-12-01)
 Branch `report` from `example-zurich-street` (18e6dad). `src/cactus/analysis.py` (version 2, `run_inputs`, `read_results`), `src/cactus/simulate.py` (`SimulationResult.module_irradiance`), `src/cactus/report/` (`__init__`, `layout`, `figures`, `unfold`), `src/cactus/cli.py` (`report`), `examples/zurich_street/report.py`. Tests in `tests/test_report.py`. `grasshopper/cactus_gh.py` reads only `summary` and `modules[...].ideal_kwh`, so it reads version 2 unchanged (`test_cli_and_grasshopper` runs it on a version 2 file).
+
+## Amendment (2026-12-02, plan `report-maps.md`, ADR-009)
+Version 2 (still unreleased) gains, without a version bump: per module `irradiation_unshaded_kwh_m2` (shaded runs), `actual_kwh` and `ideal_kwh` (module detail, now any wiring), `ideal_unshaded_kwh` (shaded runs with module detail), `embodied_kg`, `avoided_kg_per_year`, `payback_years` (carbon runs); top-level `carbon`. The report gains page 2 (carbon payback and shading-loss maps) and one dark-grey-yellow colour scale per map, pivot at the break-even irradiation (carbon) or the median. Fields documented in the `cactus.analysis` docstring.

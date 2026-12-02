@@ -17,7 +17,7 @@ import pandas as pd
 
 from . import __version__
 from .conditions import CellConditions
-from .topology import module_powers, solve_power
+from .topology import module_powers, solve_detail, solve_power
 
 
 @dataclass(frozen=True, eq=False)
@@ -30,6 +30,9 @@ class SimulationResult:
     ideal module-level output. ``module_names`` in topology order.
     ``module_irradiance``: (n_times, n_modules) mean effective irradiance of
     each module's cells (W/m2), at every step including unlit ones.
+    ``module_actual_w``: (n_times, n_modules) each module's delivered share at
+    the solved operating point (``solve_detail``), or ``None``; its row sum is
+    ``power`` (invariant 9).
     """
 
     times: pd.DatetimeIndex
@@ -39,6 +42,7 @@ class SimulationResult:
     module_names: tuple
     version: str = __version__
     module_irradiance: np.ndarray | None = None
+    module_actual_w: np.ndarray | None = None
 
     @property
     def energy_kwh(self) -> float:
@@ -59,20 +63,38 @@ class SimulationResult:
 
 
 def _solve_chunk(args):
-    topology, irradiance, temperature, n_points, with_modules = args
+    topology, irradiance, temperature, n_points, mode = args
     names = [m.name for m in topology.modules]
-    power = np.zeros(len(irradiance))
+    n = len(irradiance)
+    power = np.zeros(n)
     conv: dict[str, np.ndarray] = {}
-    mods = np.zeros((len(irradiance), len(names))) if with_modules else None
-    for t in range(len(irradiance)):
-        out = solve_power(topology, irradiance[t], temperature[t], n_points)
+    mods = np.zeros((n, len(names))) if mode in ("detail", "ideal") else None
+    actual = np.zeros((n, len(names))) if mode == "detail" else None
+    for t in range(n):
+        if mode == "ideal":
+            mp = module_powers(topology, irradiance[t], temperature[t], n_points)
+            mods[t] = [mp[k] for k in names]
+            continue
+        if mode == "detail":
+            d = solve_detail(topology, irradiance[t], temperature[t], n_points)
+            out = d.power
+            mods[t] = d.ideal
+            actual[t] = d.delivered
+        else:
+            out = solve_power(topology, irradiance[t], temperature[t], n_points)
         power[t] = out.total
         for path, c in out.converters.items():
-            conv.setdefault(path, np.zeros(len(irradiance)))[t] = c.output_power
-        if with_modules:
-            mp = module_powers(topology, irradiance[t], temperature[t], n_points)
-            mods[t] = [mp[n] for n in names]
-    return power, conv, mods
+            conv.setdefault(path, np.zeros(n))[t] = c.output_power
+    return power, conv, mods, actual
+
+
+def module_mean_irradiance(topology, irradiance) -> np.ndarray:
+    """(n_times, n_modules) mean of each module's cells (W/m2)."""
+    out = np.empty((irradiance.shape[0], len(topology.modules)))
+    for k, m in enumerate(topology.modules):
+        n = topology.module_type(m.module_type).n_cells
+        out[:, k] = irradiance[:, m.first_cell : m.first_cell + n].mean(axis=1)
+    return out
 
 
 def simulate(
@@ -83,11 +105,16 @@ def simulate(
     min_irradiance: float = 1.0,
     module_level: bool = False,
     chunk: int = 48,
+    module_detail: bool = False,
+    ideal_only: bool = False,
 ) -> SimulationResult:
     """Solve ``topology`` at every time step of ``conditions``.
 
-    ``workers``: processes (0 = all CPUs). ``module_level``: also compute each
-    module's own maximum power (roughly doubles run time).
+    ``workers``: processes (0 = all CPUs). ``module_detail`` (or its older
+    name ``module_level``): also each module's own maximum power and its
+    delivered share at the operating point. ``ideal_only``: only each module's
+    own maximum power (no array solve; ``power`` stays zero), for the unshaded
+    comparison.
     """
     if conditions.n_cells != topology.n_cells:
         raise ValueError(
@@ -98,7 +125,13 @@ def simulate(
     lit = np.flatnonzero(conditions.irradiance.max(axis=1) >= min_irradiance)
     power = np.zeros(n_t)
     conv: dict[str, np.ndarray] = {}
-    mods = np.zeros((n_t, len(names))) if module_level else None
+    mode = (
+        "ideal"
+        if ideal_only
+        else ("detail" if (module_level or module_detail) else "power")
+    )
+    mods = np.zeros((n_t, len(names))) if mode != "power" else None
+    actual = np.zeros((n_t, len(names))) if mode == "detail" else None
     blocks = [lit[i : i + chunk] for i in range(0, len(lit), chunk)]
     jobs = [
         (
@@ -106,7 +139,7 @@ def simulate(
             conditions.irradiance[b],
             conditions.temperature[b],
             n_points,
-            module_level,
+            mode,
         )
         for b in blocks
     ]
@@ -119,18 +152,21 @@ def simulate(
             results = list(pool.map(_solve_chunk, jobs))
     else:
         results = [_solve_chunk(j) for j in jobs]
-    for b, (p, c, m) in zip(blocks, results, strict=True):
+    for b, (p, c, m, a) in zip(blocks, results, strict=True):
         power[b] = p
         for path, values in c.items():
             conv.setdefault(path, np.zeros(n_t))[b] = values
-        if module_level:
+        if mods is not None:
             mods[b] = m
-    module_irr = np.empty((n_t, len(names)))
-    for k, m in enumerate(topology.modules):
-        n = topology.module_type(m.module_type).n_cells
-        module_irr[:, k] = conditions.irradiance[
-            :, m.first_cell : m.first_cell + n
-        ].mean(axis=1)
+        if actual is not None:
+            actual[b] = a
+    module_irr = module_mean_irradiance(topology, conditions.irradiance)
     return SimulationResult(
-        conditions.times, power, conv, mods, names, module_irradiance=module_irr
+        conditions.times,
+        power,
+        conv,
+        mods,
+        names,
+        module_irradiance=module_irr,
+        module_actual_w=actual,
     )

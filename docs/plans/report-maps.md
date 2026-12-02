@@ -1,5 +1,5 @@
 # Report maps: carbon payback, shading loss, one colour scale — plan
-Status: Approved
+Status: Built (awaiting review)
 Date: 2026-12-02. Code checked at cactus `report` ebb3dee (results version 2, report built, awaiting review).
 Branch for the work: `report-maps`, created from `report` once `report.md` is reviewed.
 Depends on: `report.md` (Built), ADR-008.
@@ -157,4 +157,39 @@ ACACIA data, other impact categories, grid projections, per-kind converter data,
 All tests pass, ruff clean; Zurich example rerun on the Mac with `CH2023_grid_emissions.csv` (from `26_shade_happens`, not committed) for all six runs, report written; build report lists system payback for each wiring, break-even irradiation, number of facade modules below it, converters outside range, run times with and without module detail; ADR-009 written; Justin has looked at page 2.
 
 ## 9. Build report
-Filled in by the building session.
+Built 2026-12-02 on `report-maps` (from `report` 4157bd2), in the same session as the planning, at Justin's request ("do it all"). Work in the cloud container; files copied to the Mac and checked byte for byte; Mac run through Rhino's Python.
+
+### Done
+- `carbon.py` (3.1), `data/embodied.json` and `analysis` factors, allocation, payback with the new signature, break-even (3.2, 3.3), `solve_detail` and the operating-point walk (3.4), `simulate(module_detail, ideal_only)`, `cactus run --carbon --embodied`, results fields (3.6), `PivotNorm` and one dark-grey-yellow scale, page 2, electrical shading-loss table (3.7, 3.8), example `run.py` (`--carbon`, `--embodied`, `--no-module-detail`), ADR-009, ADR-008 amendment, AGENTS.md (layout, invariant 9, contract row, Don't).
+- Tests T1-T19 in `tests/test_carbon.py`, `tests/topology/test_operating_point.py`, `tests/test_report.py`.
+
+### Change outside the plan (Justin approved in chat, 2026-12-02)
+**`max_power_point` overshot at bypass kinks.** It fitted a parabola through the best sample and its neighbours; where those straddle a kink the fitted peak lies far above the curve (one case: 21.4 W reported, curve never above 14.4 W, and I x V = 12.7 W). Random per-cell shade: wrong in 25 of 33 solves, up to +175 %. Now the exact maximum over the piecewise-linear curve (P = I V). Regression test `test_mpp_is_a_point_on_the_curve_at_a_kink`. Effect on the Zurich street example (full year, Radiance): central 10031 -> 10031, string MPPT 10339 -> 10311 kWh (-0.3 %), optimisers 11038 -> 10939 kWh (-0.9 %); unshaded runs within 1 kWh. R3 (`build-v0.1.md`) is affected too and was not rerun.
+Three existing assertions changed with it, each recorded in the test: the MPP current in `test_parallel_identity`, `test_r2a_shaded_block`, `test_module_rated_current` is now checked to one grid step instead of rel 1e-3 / 0.01 A (the exact maximum of a sampled curve sits on a sample; power still within the old tolerances).
+
+### Plan corrections found while building
+1. **Invariant 9 as written was wrong for blocked strings**: the modules' DC power exceeds the converter input by the blocking-diode loss (I x 0.5 V). Stated now as DC sum = input + diode loss; holds to 6e-8 or better in every case, random shade included (after the MPP fix; before it, up to 68 % off). Delivered shares split each converter's input in proportion to DC power, so they sum to the array power exactly.
+2. **T14's expectation was wrong**: at 20 % irradiance the dim module's bypass diodes conduct and the bright modules run exactly at their ideal (dim module about -8 W). The drag shows at mild shade (85 %: bright modules at 93 % of ideal). Tests cover both.
+3. `test_carbon_payback` in `test_pipeline.py` moved to the new signature (avoided kg/yr, embodied kg).
+
+### Checks
+Cloud container: `uv sync` Checked 28 packages; `uv run pytest` 133 passed, 1 skipped (Radiance absent); ruff check: All checks passed; format: 72 files already formatted.
+Mac (Radiance on PATH): 134 passed, 0 skipped; ruff clean.
+
+### Zurich street, full year, CH 2023 hourly (Electricity Maps LCA column, mean 84.9 g/kWh; energy-weighted 74.7 g/kWh)
+| Run | kWh | Embodied kg (converters) | Avoided kg/a | Payback | Break-even kWh/m2a | Converters outside 2.5-20 kW |
+|---|---|---|---|---|---|---|
+| central shaded | 10031 | 23203 (2532) | 750 | never | 1001 | 0 |
+| string MPPT shaded | 10311 | 25239 (4568) | 770 | never | 1060 | 12 |
+| optimisers shaded | 10939 | 27771 (7100) | 815 | never | 1102 | 144 |
+Central, by surface: roof 16.9 years; facades F1-F4 never (avoided 38-120 kg/a against 3867 kg each). All 96 facade modules lie below the break-even irradiation; the roof's 48 above.
+Run time per run (6 workers): shaded 35 s without module detail, 76 s with it (the unshaded ideal pass is most of the difference); unshaded runs unchanged (37 s).
+
+### Notes (not changed)
+- `examples/zurich_street/run.py` does not add the out-of-range converter warning to `warnings` (the CLI does); the report footer states the count either way.
+- The Electricity Maps header in `CH2023_grid_emissions.csv` is double-encoded (`gCOâ‚‚eq`); the "(LCA)" match still finds it.
+- R3 not rerun after the MPP fix.
+- ACACIA database not packaged (Justin: separate, maybe encrypted later).
+
+### Questions back to planning
+None open.

@@ -238,42 +238,109 @@ def _bar_label(cb, label):
     )
 
 
-def map_colours():
+DARK, GREY, YELLOW = "#1f1f1f", "#bdbdbd", "#f2c200"
+
+
+def pivot_colours():
+    """Dark to grey below the pivot, grey to yellow above (plan
+    docs/plans/report-maps.md, 3.7)."""
     from matplotlib.colors import LinearSegmentedColormap
 
-    return LinearSegmentedColormap.from_list("map", ["#ebebeb", BLACK])
+    return LinearSegmentedColormap.from_list(
+        "pivot", [(0.0, DARK), (0.5, GREY), (1.0, YELLOW)]
+    )
 
 
-def surface_map(ax, layout, doc, cax=None):
-    """Each surface unfolded into its own plane, modules coloured by annual
-    effective irradiation (kWh/m2a). Surfaces are stacked, highest first."""
-    from matplotlib.collections import PolyCollection
+def pivot_norm(vmin, pivot, vmax):
+    """``PivotNorm``: [vmin, pivot] to [0, 0.5], [pivot, vmax] to [0.5, 1],
+    linear in each half. A pivot outside [vmin, vmax] is clipped to the
+    nearest end for the mapping."""
     from matplotlib.colors import Normalize
 
+    class PivotNorm(Normalize):
+        def __init__(self, vmin, pivot, vmax):
+            super().__init__(vmin=vmin, vmax=vmax)
+            self.pivot = pivot
+
+        def __call__(self, value, clip=None):
+            v = np.ma.asarray(value, dtype=float)
+            lo, hi = float(self.vmin), float(self.vmax)
+            p = min(max(float(self.pivot), lo), hi)
+            below = 0.5 * (v - lo) / (p - lo) if p > lo else np.zeros_like(v) + 0.5
+            above = 0.5 + 0.5 * (v - p) / (hi - p) if hi > p else np.zeros_like(v) + 0.5
+            out = np.where(v <= p, below, above)
+            return np.ma.masked_array(np.clip(out, 0.0, 1.0), mask=np.ma.getmask(v))
+
+        def inverse(self, value):
+            u = np.asarray(value, dtype=float)
+            lo, hi = float(self.vmin), float(self.vmax)
+            p = min(max(float(self.pivot), lo), hi)
+            return np.where(
+                u <= 0.5, lo + u / 0.5 * (p - lo), p + (u - 0.5) / 0.5 * (hi - p)
+            )
+
+    if not vmax > vmin:
+        vmax = vmin + 1.0
+    return PivotNorm(vmin, pivot, vmax)
+
+
+def _layout_order(layout):
     flat = unfold(layout)
     height = {
         s: float(np.mean([layout.points[n][:, 2].mean() for n, _ in entries]))
         for s, entries in flat.items()
     }
-    order = sorted(flat, key=lambda s: (-height[s], s))
-    values = {k: v["irradiation_kwh_m2"] for k, v in doc["modules"].items()}
-    allv = np.array(list(values.values()), dtype=float)
-    norm = Normalize(vmin=float(allv.min()), vmax=float(allv.max()) or 1.0)
-    gap = 0.6
-    y = 0.0
+    return flat, sorted(flat, key=lambda s: (-height[s], s))
+
+
+def draw_map(
+    ax,
+    layout,
+    values: dict,
+    pivot: float,
+    pivot_label: str,
+    cax=None,
+    label: str = "",
+    reverse: bool = False,
+    missing_label: str | None = None,
+):
+    """Surfaces unfolded and stacked (highest first), modules coloured on one
+    dark-grey-yellow scale with ``pivot`` at the grey middle. ``reverse``:
+    low values yellow. ``values[name]`` may be ``None`` (e.g. never paid back):
+    drawn at the dark end, ``missing_label`` names that end on the bar."""
+    from matplotlib.collections import PolyCollection
+
+    flat, order = _layout_order(layout)
+    finite = np.array([v for v in values.values() if v is not None], dtype=float)
+    if finite.size == 0:
+        finite = np.array([pivot])
+    vmin, vmax = float(finite.min()), float(finite.max())
+    if reverse:
+        vmin, vmax = min(vmin, pivot), max(vmax, pivot)
+    if any(v is None for v in values.values()):
+        # a zone beyond the data for the missing values, so they sit darkest
+        span = max(vmax - vmin, abs(pivot), 1.0)
+        if reverse:
+            vmax = vmax + 0.25 * span
+        else:
+            vmin = vmin - 0.25 * span
+    norm = pivot_norm(vmin, pivot, vmax)
+    cmap = pivot_colours().reversed() if reverse else pivot_colours()
+    dark_end = vmax if reverse else vmin
+    gap, y, width = 0.6, 0.0, 0.0
     polys, vals = [], []
-    width = 0.0
     for s in order:
         entries = flat[s]
         h = max(float(p[:, 1].max()) for _, p in entries)
         for name, p in entries:
             polys.append(p + [0.0, y - h])
-            vals.append(values[name])
+            v = values[name]
+            vals.append(dark_end if v is None else v)
         width = max(width, max(float(p[:, 0].max()) for _, p in entries))
         ax.text(-0.3, y - h / 2, s, ha="right", va="center", fontsize=SIZE["small"])
         y -= h + gap
     coll = PolyCollection(
-        polys, array=np.array(vals), cmap=map_colours(), norm=norm, edgecolors="white"
+        polys, array=np.array(vals), cmap=cmap, norm=norm, edgecolors="white"
     )
     coll.set_linewidth(0.2)
     ax.add_collection(coll)
@@ -284,10 +351,141 @@ def surface_map(ax, layout, doc, cax=None):
     if cax is not None:
         cb = ax.figure.colorbar(coll, cax=cax, orientation="horizontal")
         cb.outline.set_linewidth(0)
+        p = min(max(pivot, vmin), vmax)
+        ticks = [vmin, p, vmax]
+        names = [
+            format_int(vmin),
+            f"{format_int(pivot)} {pivot_label}",
+            format_int(vmax),
+        ]
+        if missing_label is not None:
+            names[-1 if reverse else 0] = missing_label
+        keep_t, keep_n = [], []
+        for t, nm in zip(ticks, names, strict=True):
+            if keep_t and abs(t - keep_t[-1]) <= 1e-9 * max(1.0, abs(t)):
+                keep_n[-1] = names[1]  # the pivot's label wins at a shared end
+                continue
+            keep_t.append(t)
+            keep_n.append(nm)
+        cb.set_ticks(keep_t, labels=keep_n)
         cb.ax.tick_params(labelsize=SIZE["small"], length=2)
-        cb.ax.xaxis.set_major_formatter(_thin_formatter())
-        _bar_label(cb, "Effective irradiation, kWh/m\u00b2a")
+        _bar_label(cb, label)
     return coll
+
+
+def surface_map(ax, layout, doc, cax=None):
+    """Page 1 map: annual effective irradiation (kWh/m2a); pivot at the
+    break-even irradiation when the run has carbon, else the median."""
+    values = {k: v["irradiation_kwh_m2"] for k, v in doc["modules"].items()}
+    if doc.get("carbon"):
+        pivot, plabel = doc["carbon"]["breakeven_irradiation_kwh_m2"], "break-even"
+    else:
+        pivot, plabel = float(np.median(list(values.values()))), "median"
+    return draw_map(
+        ax, layout, values, pivot, plabel, cax, "Effective irradiation, kWh/m\u00b2a"
+    )
+
+
+def carbon_map(ax, layout, doc, cax=None):
+    """Carbon payback per module (years): short yellow, pivot at the lifetime,
+    never-repaid modules at the dark end."""
+    values = {k: v.get("payback_years") for k, v in doc["modules"].items()}
+    life = doc["carbon"]["lifetime_years"]
+    return draw_map(
+        ax,
+        layout,
+        values,
+        float(life),
+        "lifetime",
+        cax,
+        "Carbon payback, years",
+        reverse=True,
+        missing_label="never",
+    )
+
+
+def shading_loss(entry) -> float | None:
+    """Irradiation shading loss of one module: 1 - shaded / unshaded."""
+    u = entry.get("irradiation_unshaded_kwh_m2")
+    if not u:
+        return None
+    return 1.0 - entry["irradiation_kwh_m2"] / u
+
+
+def loss_map(ax, layout, doc, cax=None):
+    """Irradiation shading loss per module (%), signed, pivot at the median."""
+    values = {}
+    for k, v in doc["modules"].items():
+        loss = shading_loss(v)
+        values[k] = None if loss is None else 100.0 * loss
+    finite = [v for v in values.values() if v is not None]
+    pivot = float(np.median(finite)) if finite else 0.0
+    return draw_map(ax, layout, values, pivot, "median", cax, "Shading loss, %")
+
+
+def carbon_rows(doc) -> list:
+    """Rows of the page-2 carbon table: system then each surface."""
+    c = doc["carbon"]
+
+    def row(name, b):
+        pb = b["payback_years"]
+        return [
+            name,
+            format_int(b["embodied_modules_kg"]),
+            format_int(b["embodied_converters_kg"]),
+            format_int(b["avoided_kg_per_year"]),
+            "never" if pb is None else f"{pb:.1f}",
+        ]
+
+    rows = [row("System", c["system"])]
+    rows += [row(name, b) for name, b in sorted(c["surfaces"].items())]
+    return rows
+
+
+CARBON_HEAD = ["", "Modules, kg", "Converters, kg", "Avoided, kg/a", "Payback, a"]
+
+
+def carbon_notes(doc) -> list:
+    """Footer lines of page 2."""
+    lines = []
+    c = doc.get("carbon")
+    if c:
+        i = c["intensity"]
+        f = c["factors"]
+        lines.append(
+            f"Grid intensity: {i['file']} sha256 {i['sha256'][:12]}, {i['resolution']}, "
+            f"mean {1000 * i['mean_kg_per_kwh']:.1f} g/kWh, shifted {i['offset_hours']:+d} h "
+            f"from UTC; energy-weighted {1000 * c['energy_weighted_intensity_kg_per_kwh']:.1f} "
+            "g/kWh. Grid year with a typical weather year."
+        )
+        lines.append(
+            f"Lifetime {c['lifetime_years']} years, output falling "
+            f"{100 * c['degradation_per_year']:.2f} %/yr (linear). Every kWh offsets "
+            "grid electricity."
+        )
+        lines.append("Converters: " + f["converter"]["source"])
+        if c["outside_range_converters"]:
+            lines.append(
+                f"{c['outside_range_converters']} converters lie outside 2.5-20 kW: "
+                "per-kWp value held at the nearest end (an optimiser may be "
+                "overestimated up to 5x)."
+            )
+        types = sorted(t for t in doc["components"]["modules"] if t in f["modules"])
+        srcs = {f["modules"][t]["source"] for t in types}
+        lines.append(
+            "Modules: "
+            + ", ".join(
+                f"{t} {f['modules'][t]['kgco2e_per_m2']:g} kgCO2e/m\u00b2"
+                for t in types
+            )
+            + ". "
+            + " ".join(s for s in srcs if not s.startswith("as "))
+        )
+    lines.append(
+        "Shading loss: Radiance irradiation (with reflections) against the same "
+        "surfaces with an unobstructed isotropic sky; reflections can make it negative."
+    )
+    return lines
 
 
 def assumptions(doc, layout) -> list:
@@ -389,19 +587,48 @@ def converter_table(doc) -> tuple:
 
 
 def module_table(doc) -> tuple:
-    module_level = any("ideal_kwh" in v for v in doc["modules"].values())
-    head = ["Module", "Surface", "kWh/m²a"] + (["kWh"] if module_level else [])
-    align = ["left", "left", "right"] + (["right"] if module_level else [])
+    mods = doc["modules"].values()
+    actual = any("actual_kwh" in v for v in mods)
+    ideal = any("ideal_kwh" in v for v in mods)
+    head = ["Module", "Surface", "kWh/m\u00b2a"]
+    head += (["Delivered kWh"] if actual else []) + (["Ideal kWh"] if ideal else [])
+    align = ["left", "left", "right"] + ["right"] * (actual + ideal)
     rows = []
     for name, v in doc["modules"].items():
         row = [name, v.get("surface") or DASH, format_int(v["irradiation_kwh_m2"])]
-        if module_level:
+        if actual:
+            row.append(f"{v['actual_kwh']:.1f}" if "actual_kwh" in v else DASH)
+        if ideal:
             row.append(f"{v['ideal_kwh']:.1f}" if "ideal_kwh" in v else DASH)
         rows.append(row)
-    title = "Modules: annual effective irradiation" + (
-        " and module-level energy (before converter losses)" if module_level else ""
-    )
+    title = "Modules: annual effective irradiation"
+    if actual:
+        title += "; delivered = share of the array output"
+    if ideal:
+        title += "; ideal = module alone at its maximum power point"
     return (title, head, align, rows)
+
+
+def electrical_loss_table(doc) -> tuple | None:
+    """Electrical shading loss per module (module detail runs): ideal unshaded
+    against ideal shaded."""
+    mods = doc["modules"]
+    if not any("ideal_unshaded_kwh" in v and "ideal_kwh" in v for v in mods.values()):
+        return None
+    rows = []
+    for name, v in mods.items():
+        u, sh = v.get("ideal_unshaded_kwh"), v.get("ideal_kwh")
+        if u is None or sh is None:
+            continue
+        rows.append(
+            [name, f"{u:.1f}", f"{sh:.1f}", format_pct(1 - sh / u) if u > 0 else DASH]
+        )
+    return (
+        "Electrical shading loss per module (each at its own maximum power point)",
+        ["Module", "Unshaded kWh", "Shaded kWh", "Loss"],
+        ["left", "right", "right", "right"],
+        rows,
+    )
 
 
 def shading_tables(docs: dict) -> list:

@@ -126,12 +126,32 @@ def cmd_run(args) -> int:
         cond = conditions_from_sensors(
             layout, weather, None, direct, diffuse, hours=hours
         )
+    detail = not args.no_module_level
+    if args.carbon and not detail:
+        raise ValueError("--carbon needs module detail; drop --no-module-level")
     result = simulate(
         layout.topology,
         cond,
         workers=args.workers,
-        module_level=not args.no_module_level,
+        module_detail=detail,
     )
+    unshaded_irr = unshaded_ideal = None
+    if source != "unshaded":
+        from .simulate import module_mean_irradiance
+
+        free = conditions_unshaded(layout, weather, albedo=args.albedo, hours=hours)
+        unshaded_irr = module_mean_irradiance(layout.topology, free.irradiance)
+        if detail:
+            unshaded_ideal = simulate(
+                layout.topology, free, workers=args.workers, ideal_only=True
+            ).modules
+    carbon = None
+    if args.carbon:
+        from .analysis import load_embodied
+        from .carbon import read_intensity
+
+        intensity, info = read_intensity(args.carbon, weather)
+        carbon = (intensity, info, load_embodied(args.embodied))
     hours_per_step = len(weather.times) / max(len(hours), 1)
     inputs = run_inputs(
         args.weather,
@@ -141,7 +161,23 @@ def cmd_run(args) -> int:
         radiance=radiance_report,
         days=[int(d) for d in args.days.split(",")] if args.days else None,
     )
-    doc = results_document(result, layout, hours_per_step, warns, inputs)
+    doc = results_document(
+        result,
+        layout,
+        hours_per_step,
+        warns,
+        inputs,
+        unshaded_irradiance=unshaded_irr,
+        unshaded_ideal=unshaded_ideal,
+        carbon=carbon,
+    )
+    if "carbon" in doc and doc["carbon"]["outside_range_converters"]:
+        doc["warnings"].append(
+            f"{doc['carbon']['outside_range_converters']} converters lie outside the "
+            "2.5-20 kW range of the inverter carbon data; their per-kWp value is held "
+            "at the nearest end"
+        )
+        warns = doc["warnings"]
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / "results.json").write_text(json.dumps(doc, indent=1, allow_nan=False))
@@ -154,6 +190,13 @@ def cmd_run(args) -> int:
     if "wiring_loss_fraction" in s:
         print(
             f"loss against module-level conversion: {100 * s['wiring_loss_fraction']:.1f} %"
+        )
+    if "carbon" in doc:
+        c = doc["carbon"]
+        pb = c["system"]["payback_years"]
+        print(
+            f"carbon payback {'beyond the lifetime' if pb is None else f'{pb:.1f} years'}, "
+            f"break-even {c['breakeven_irradiation_kwh_m2']:.0f} kWh/m2a"
         )
     for w in warns:
         print(f"warning: {w}")
@@ -219,6 +262,14 @@ def main(argv=None) -> int:
         help="simulate every Nth day (scaled to a year)",
     )
     p.add_argument("--days", help="comma-separated days of year to simulate")
+    p.add_argument(
+        "--carbon",
+        help="grid carbon intensity CSV, gCO2e/kWh: hourly (UTC), monthly or annual",
+    )
+    p.add_argument(
+        "--embodied",
+        help="cactus-embodied JSON overriding the built-in embodied carbon factors",
+    )
     p.add_argument("--workers", type=int, default=0, help="processes (0 = all CPUs)")
     p.add_argument(
         "--no-module-level", action="store_true", help="skip per-module ideal power"

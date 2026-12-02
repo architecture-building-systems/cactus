@@ -9,7 +9,7 @@ One file per piece of work. Status values: Draft, Approved, In progress, Built (
 | [topology.md](topology.md) | Built (awaiting review) | `build-v0.1` | Phase 2a. Questions in section 8 answered with defaults, to confirm. |
 | [build-v0.1.md](build-v0.1.md) | Built (awaiting review) | `build-v0.1` | Phases 2b to 8 in one plan (Justin, 2026-12-01: "finish the entire build"). Decisions to review in section 9; not done in section 10. |
 | [report.md](report.md) | Built (awaiting review) | `report` | Standard PDF report and results version 2 (ADR-008, Proposed). Justin to look at the Zurich report; choices to confirm in section 8. |
-| [report-maps.md](report-maps.md) | Approved | `report-maps` | Carbon payback map, shading-loss map, one dark-grey-yellow legend; carbon at run time (KBOB per kWp, ACACIA module sum). Ready to hand off after `report` is reviewed. |
+| [report-maps.md](report-maps.md) | Built (awaiting review) | `report-maps` | Carbon payback and shading-loss maps, one legend, carbon at run time; also fixed max_power_point at bypass kinks (ADR-009). Zurich: no wiring repays on the facade; roof 16.9 years. |
 
 ## How work is split between sessions
 

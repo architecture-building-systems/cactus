@@ -19,10 +19,12 @@ from .serialise import from_dict, from_json, to_dict, to_json
 from .solve import (
     ArrayPower,
     ConverterOutput,
+    ModuleDetail,
     ParallelRangeError,
     module_powers,
     module_type_mpp,
     solve,
+    solve_detail,
     solve_power,
 )
 
@@ -36,6 +38,7 @@ __all__ = [
     "ConverterOutput",
     "Diode",
     "Module",
+    "ModuleDetail",
     "ModuleType",
     "Parallel",
     "ParallelRangeError",
@@ -50,6 +53,7 @@ __all__ = [
     "module_powers",
     "module_type_mpp",
     "solve",
+    "solve_detail",
     "solve_power",
     "to_dict",
     "to_json",

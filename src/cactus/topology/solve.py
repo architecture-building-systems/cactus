@@ -25,6 +25,7 @@ from ..electrical import (
     parallel,
     series,
 )
+from ..electrical.curve import _current_at_voltage
 from .nodes import Cells, Converter, Module, Parallel, Series
 
 
@@ -82,12 +83,15 @@ def _windowed_mpp(curve: IVCurve, conv) -> tuple[float, float, float]:
 class _Evaluator:
     """Post-order walk. Values are ``IVCurve`` below converters and ``Power`` above."""
 
-    def __init__(self, voltages, grid, module_types, n_points):
+    def __init__(self, voltages, grid, module_types, n_points, keep=False):
         self.v = voltages  # (n_cells, n_points)
         self.grid = grid
         self.types = module_types
         self.n = n_points
         self.converters: dict[str, ConverterOutput] = {}
+        # keep=True stores every curve by path, for the operating-point walk
+        self.keep = keep
+        self.curves: dict[str, IVCurve] = {}
 
     def curve(self, node, path: str, offset: list, all_parallel: bool) -> IVCurve:
         out = self.value(node, path, offset, all_parallel)
@@ -98,6 +102,12 @@ class _Evaluator:
         return out
 
     def value(self, node, path: str, offset: list, all_parallel: bool):
+        out = self._value(node, path, offset, all_parallel)
+        if self.keep and isinstance(out, IVCurve):
+            self.curves[path] = out
+        return out
+
+    def _value(self, node, path: str, offset: list, all_parallel: bool):
         if isinstance(node, Cells):
             start = offset[0]
             offset[0] += node.count
@@ -177,6 +187,115 @@ class _Evaluator:
             raise
         except ValueError as err:
             raise ValueError(f"{path}: {err}") from err
+
+
+def _voltage_at(curve: IVCurve, current: float, path: str) -> float:
+    """Voltage of ``curve`` at ``current``; raises outside its current range."""
+    c = curve.current
+    tol = 1e-9 * max(1.0, abs(c[-1]))
+    if not c[0] - tol <= current <= c[-1] + tol:
+        raise ValueError(
+            f"{path}: operating current {current} A lies outside the curve's range "
+            f"[{c[0]}, {c[-1]}] A"
+        )
+    return float(np.interp(current, c, curve.voltage))
+
+
+def _current_at(curve: IVCurve, voltage: float, path: str) -> float:
+    """Current of ``curve`` at ``voltage``; raises outside its voltage range."""
+    v = curve.voltage
+    tol = 1e-9 * max(1.0, float(np.max(np.abs(v))))
+    if not v.min() - tol <= voltage <= v.max() + tol:
+        raise ValueError(
+            f"{path}: operating voltage {voltage} V lies outside the curve's range "
+            f"[{v.min()}, {v.max()}] V"
+        )
+    return float(_current_at_voltage(curve, np.array([voltage]))[0])
+
+
+class _Walker:
+    """Passes each operating point down the tree to the modules (plan
+    docs/plans/report-maps.md, 3.4). Series children share the current,
+    parallel children share the voltage; a converter starts again at its own
+    operating point. ``out[name] = (dc_w, ratio, region)``: module power at
+    its terminals, the product of output/input ratios of the converters above,
+    and the curve region (converter path, or ``root``) it sits in.
+    ``diode_loss[region]``: power in blocking diodes of strings in that region
+    (current x forward voltage)."""
+
+    def __init__(self, ev: "_Evaluator"):
+        self.ev = ev
+        self.out: dict[str, tuple[float, float, str]] = {}
+        self.diode_loss: dict[str, float] = {}
+        self.region = "root"
+
+    def walk(self, node, path, op, ratio):
+        ev = self.ev
+        if isinstance(node, Converter):
+            c = ev.converters[path]
+            r = c.output_power / c.input_power if c.input_power > 0 else 0.0
+            child_path = _child_path(path, node.child, 0)
+            child_op = None
+            if child_path in ev.curves:
+                child_op = (c.current, c.voltage)
+                self.region = path
+                self.diode_loss.setdefault(path, 0.0)
+            self.walk(node.child, child_path, child_op, ratio * r)
+            return
+        if isinstance(node, Module):
+            if op is None:
+                raise ValueError(f"{path}: module without an operating point")
+            self.out[node.name] = (op[0] * op[1], ratio, self.region)
+            return
+        if isinstance(node, (Series, Parallel)):
+            paths = [_child_path(path, ch, i) for i, ch in enumerate(node.children)]
+            if op is None:
+                for ch, p in zip(node.children, paths, strict=True):
+                    self.walk(ch, p, None, ratio)
+                return
+            curves = [ev.curves[p] for p in paths]
+            if isinstance(node, Series):
+                current = self._series_current(node, curves, op[0], path)
+                if node.blocking is not None and op[0] > 0:
+                    loss = op[0] * node.blocking.forward_voltage
+                    self.diode_loss[self.region] = (
+                        self.diode_loss.get(self.region, 0.0) + loss
+                    )
+                for ch, p, cv in zip(node.children, paths, curves, strict=True):
+                    self.walk(ch, p, (current, _voltage_at(cv, current, p)), ratio)
+            else:
+                for ch, p, cv in zip(node.children, paths, curves, strict=True):
+                    self.walk(ch, p, (_current_at(cv, op[1], p), op[1]), ratio)
+            return
+        raise ValueError(
+            f"{path}: cannot pass an operating point to {type(node).__name__}"
+        )
+
+    @staticmethod
+    def _series_current(node, curves, current, path):
+        """Current through the children of a series node at ``current``."""
+        lo = max(c.current[0] for c in curves)
+        if node.blocking is not None and current < lo:
+            # blocked: the leak current is below the children's range; ~0 W
+            current = lo
+        if node.bypass is not None:
+            vf = node.bypass.forward_voltage
+            total = sum(_voltage_at(c, current, path) for c in curves)
+            if total < -vf:
+                # the diode carries the rest: children run where their sum is -vf
+                hi = min(c.current[-1] for c in curves)
+                grid = np.unique(
+                    np.concatenate(
+                        [
+                            c.current[(c.current >= lo) & (c.current <= hi)]
+                            for c in curves
+                        ]
+                    )
+                )
+                volts = sum(np.interp(grid, c.current, c.voltage) for c in curves)
+                summed = IVCurve(grid, np.minimum.accumulate(volts))
+                current = _current_at(summed, -vf, path)
+        return current
 
 
 def _child_path(path, child, i):
@@ -259,6 +378,87 @@ class ArrayPower:
 
     total: float
     converters: dict
+
+
+@dataclass(frozen=True)
+class ModuleDetail:
+    """One time step with each module's share (plan docs/plans/report-maps.md).
+
+    Arrays are in topology module order (W). ``dc``: power at each module's
+    terminals at the solved operating point. ``delivered``: each module's share
+    of what the array delivers: within each converter (or the root curve) the
+    input power is split in proportion to ``dc`` (so blocking-diode losses fall
+    on the modules of that converter), then multiplied by the output/input
+    ratio of every converter above; sums to ``power.total``. ``ideal``: each
+    module at its own maximum power point. ``region_input`` and
+    ``diode_loss``: per converter path (or ``root``), the input power at the
+    operating point and the blocking-diode loss; invariant 9: the ``dc`` of a
+    region's modules sums to the two together. ``region_of``: each module's
+    region.
+    """
+
+    power: ArrayPower
+    dc: np.ndarray
+    delivered: np.ndarray
+    ideal: np.ndarray
+    region_input: dict
+    diode_loss: dict
+    region_of: tuple
+
+
+def solve_detail(
+    topology, irradiance, temperature, n_points: int = 600
+) -> ModuleDetail:
+    """``solve_power`` plus each module's operating and ideal power."""
+    grid, voltages = evaluate_cells(topology, irradiance, temperature, n_points)
+    ev = _Evaluator(voltages, grid, _types(topology), n_points, keep=True)
+    out = ev.value(topology.root, "root", [0], True)
+    walker = _Walker(ev)
+    if isinstance(out, Power):
+        total = out.watts
+        walker.walk(topology.root, "root", None, 1.0)
+        region_input = {}
+    else:
+        i, v, total = max_power_point(out)
+        walker.diode_loss["root"] = 0.0
+        walker.walk(topology.root, "root", (i, v), 1.0)
+        region_input = {"root": total}
+    for path, c in ev.converters.items():
+        if path in walker.diode_loss:
+            region_input[path] = c.input_power
+    paths = {}
+    for path, node, _ in _module_paths(topology.root, "root"):
+        paths[node.name] = path
+    names = [m.name for m in topology.modules]
+    dc = np.array([walker.out[n][0] for n in names])
+    ratio = np.array([walker.out[n][1] for n in names])
+    region = tuple(walker.out[n][2] for n in names)
+    ideal = np.array([max_power_point(ev.curves[paths[n]])[2] for n in names])
+    share = np.zeros(len(names))
+    for reg, p_in in region_input.items():
+        idx = [k for k, r in enumerate(region) if r == reg]
+        total_dc = float(dc[idx].sum())
+        if total_dc > 0 and p_in > 0:
+            share[idx] = dc[idx] / total_dc * p_in
+    return ModuleDetail(
+        ArrayPower(float(total), ev.converters),
+        dc,
+        share * ratio,
+        ideal,
+        region_input,
+        dict(walker.diode_loss),
+        region,
+    )
+
+
+def _module_paths(node, path):
+    if isinstance(node, Module):
+        yield path, node, None
+    elif isinstance(node, Converter):
+        yield from _module_paths(node.child, _child_path(path, node.child, 0))
+    elif isinstance(node, (Series, Parallel)):
+        for i, ch in enumerate(node.children):
+            yield from _module_paths(ch, _child_path(path, ch, i))
 
 
 def solve_power(topology, irradiance, temperature, n_points: int = 600) -> ArrayPower:

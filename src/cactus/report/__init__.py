@@ -95,6 +95,9 @@ def make_report(
         ) as pdf,
     ):
         pages = [_page_one(title, lay, docs)]
+        second = _page_two(title, lay, next(iter(docs.values())))
+        if second is not None:
+            pages.append(second)
         pages += _appendix(title, docs)
         for n, page in enumerate(pages, start=1):
             text_mm(
@@ -170,6 +173,71 @@ def _page_one(title, lay, docs):
 
     rule_mm(page, BOTTOM - 30)
     fig_.footer(axes_mm(page, MARGIN, BOTTOM - 28, CONTENT_W, 26), main, lay)
+    return page
+
+
+def _page_two(title, lay, main):
+    """Carbon payback and shading loss maps (plan docs/plans/report-maps.md,
+    3.8). ``None`` when the main run has neither (an unshaded run)."""
+    has_carbon = bool(main.get("carbon"))
+    has_loss = any("irradiation_unshaded_kwh_m2" in v for v in main["modules"].values())
+    if not (has_carbon or has_loss):
+        return None
+    page = _figure()
+    text_mm(page, MARGIN, TOP + 7, "Carbon and shading", "title", BOLD)
+    text_mm(page, MARGIN, TOP + 15, title, "body")
+    rule_mm(page, TOP + 20)
+    y = TOP + 30
+    if has_carbon:
+        c = main["carbon"]
+        pb = c["system"]["payback_years"]
+        text_mm(page, col_x(1), y, "Carbon payback", "head", BOLD)
+        text_mm(
+            page,
+            col_x(1),
+            y + 5,
+            "System: "
+            + ("not repaid within the lifetime" if pb is None else f"{pb:.1f} years")
+            + f"; break-even irradiation {fig_.format_int(c['breakeven_irradiation_kwh_m2'])}"
+            " kWh/m\u00b2a",
+            "body",
+        )
+        fig_.carbon_map(
+            axes_mm(page, col_x(1) + 8, y + 9, CONTENT_W - 8, 62),
+            lay,
+            main,
+            cax=axes_mm(page, col_x(9), y - 2.5, span_w(9, 12), 1.2),
+        )
+        y += 76
+        widths = [30, 35, 35, 35, 25]
+        xs = [MARGIN]
+        for w in widths[:-1]:
+            xs.append(xs[-1] + w)
+        for k, head in enumerate(fig_.CARBON_HEAD):
+            x = xs[k] + (0 if k == 0 else widths[k])
+            text_mm(page, x, y, head, "small", BOLD, ha="left" if k == 0 else "right")
+        rule_mm(page, y + 1.2, MARGIN, MARGIN + sum(widths))
+        for row in fig_.carbon_rows(main):
+            y += BASELINE
+            for k, cell in enumerate(row):
+                x = xs[k] + (0 if k == 0 else widths[k])
+                text_mm(page, x, y, cell, "small", ha="left" if k == 0 else "right")
+        y += 12
+    if has_loss:
+        text_mm(page, col_x(1), y, "Shading loss", "head", BOLD)
+        fig_.loss_map(
+            axes_mm(page, col_x(1) + 8, y + 4, CONTENT_W - 8, 62),
+            lay,
+            main,
+            cax=axes_mm(page, col_x(9), y - 2.5, span_w(9, 12), 1.2),
+        )
+    rule_mm(page, BOTTOM - 30)
+    notes = fig_.carbon_notes(main)
+    ny = BOTTOM - 25
+    for line in notes:
+        for part in textwrap.wrap(line, 150):
+            text_mm(page, MARGIN, ny, part, "small")
+            ny += 3.2
     return page
 
 
@@ -259,5 +327,8 @@ def _appendix(title, docs):
         flow.table(*t)
     flow.table(*fig_.converter_table(main))
     flow.table(*fig_.module_table(main))
+    loss = fig_.electrical_loss_table(main)
+    if loss is not None:
+        flow.table(*loss)
     flow.lines("Warnings", fig_.warning_lines(main) or ["None."])
     return flow.pages

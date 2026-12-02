@@ -30,6 +30,7 @@ uv run ruff format      # format
 uv run cactus library   # built-in module types
 uv run cactus check LAYOUT.json
 uv run cactus run LAYOUT.json --weather FILE.epw --out DIR --unshaded [--every-day 7]
+uv run cactus run LAYOUT.json --weather FILE.epw --out DIR --scene S.rad --carbon GRID.csv [--embodied E.json]
 uv run --extra report cactus report DIR/results.json --layout LAYOUT.json --out report.pdf [--compare LABEL=OTHER.json ...]
 uv run --with pyarrow --with openpyxl python scripts/r3_shade_happens.py --help   # reference case R3
 uv run python scripts/build_module_library.py   # rebuild src/cactus/data/module_library.json
@@ -43,7 +44,7 @@ When working from a shell that is not Justin's Mac (for example a Linux sandbox)
 src/cactus/electrical/curve.py   IVCurve (voltage on a current grid); current_grid, series, parallel, bypass, blocking, max_power_point
 src/cactus/electrical/cell.py    CellParameters, module-to-cell conversion, cell_current_grid, cell curves (pvlib De Soto + Bishop)
 src/cactus/topology/nodes.py     Diode, Cells, Module, Series, Parallel, Converter, ModuleType, Topology, iter_nodes
-src/cactus/topology/solve.py     solve (root curve), solve_power (with converters), module_powers, module_type_mpp, ParallelRangeError
+src/cactus/topology/solve.py     solve (root curve), solve_power (with converters), solve_detail (each module's share at the operating point), module_powers, module_type_mpp, ParallelRangeError
 src/cactus/topology/checks.py    warnings: unequal parallel counts, current class, converter window
 src/cactus/topology/count.py     count_components (same walk as the solve, invariant 7)
 src/cactus/topology/serialise.py topology JSON (cactus-topology v1)
@@ -54,9 +55,11 @@ src/cactus/weather.py            EPW reader (time-zone aware, mid-hour), solar p
 src/cactus/conditions.py         cell irradiance (sensor mapping, angular loss) and temperature; unshaded mode
 src/cactus/simulate.py           simulate: every lit hour, in processes
 src/cactus/radiance.py           annual direct and diffuse irradiance at cells with Radiance: two-phase DDS, traced or DDS sun (ADR-007)
-src/cactus/analysis.py           summary, results file (cactus-results v2, reads v1), run_inputs, embodied carbon, carbon payback
+src/cactus/analysis.py           summary, results file (cactus-results v2, reads v1), run_inputs, embodied carbon (load_embodied, converter and module factors), payback, break-even
+src/cactus/carbon.py             grid carbon intensity files (hourly UTC / monthly / annual, gCO2e/kWh) aligned to the weather year
 src/cactus/report/               PDF report (ADR-008): __init__ make_report, layout (page grid, type), figures (blocks, tables), unfold (surfaces to 2D)
 src/cactus/data/fonts/           Inter Regular and SemiBold, OFL.txt (report typeface)
+src/cactus/data/embodied.json    embodied carbon defaults with sources (cactus-embodied v1, ADR-009)
 src/cactus/panelizer.py          modules on rectangular surfaces, without Rhino
 src/cactus/legacy.py             one-off reader for IPV_Workbench panelizer pickles
 src/cactus/cli.py                the cactus command
@@ -80,6 +83,7 @@ These must hold once the electrical core exists. Each gets a test when the code 
 6. The cell temperature range of any lookup or interpolation covers the temperatures that the temperature model can produce. Out-of-range input raises an error; it is not clamped silently. (No lookup exists: temperatures go straight to the cell model.) Test: `tests/test_pipeline.py::test_hot_cells_are_not_clamped`.
 7. One description of the electrical topology drives both the electrical solve and the count of components used for carbon and cost. Tests: `tests/topology/test_topology.py::test_counts_match_solve`, `tests/test_pipeline.py::test_embodied_carbon_counts`.
 8. Datasheet parameters given for a whole module are converted to one cell before a cell curve is computed, and the reverse breakdown voltage applies per cell. A lit cell's curve must reach its breakdown region (IPV_Workbench applied the -15 V breakdown to the whole module, which limited each cell to about -0.2 V and hid most mismatch loss). Test: `tests/electrical/test_cell.py::test_cell_reaches_breakdown`.
+9. Each module's share comes from the solved operating point passed down the tree (series children share the current, parallel children the voltage). Within each converter, or the root curve, the modules' DC power equals the input power plus blocking-diode losses; the delivered shares sum to the array power. Tests: `tests/topology/test_operating_point.py::test_module_shares_add_up`, `tests/test_report.py::test_module_detail_and_carbon_fields`. The maximum power point is a point on the piecewise-linear curve (P = I V): `tests/electrical/test_curve.py::test_mpp_is_a_point_on_the_curve_at_a_kink`.
 
 ## Contracts
 
@@ -91,6 +95,7 @@ Front ends and CACTUS exchange files (ADR-001, ADR-005). Both sides change toget
 | Topology (inside the layout) | `cactus-topology` 1 (0 read) | `src/cactus/topology/serialise.py` | same | same |
 | Results | `cactus-results` 2 (1 read; ADR-008) | `src/cactus/analysis.py` (module docstring, `results_document`, `read_results`) | `cactus run`, `examples/zurich_street/run.py` | `grasshopper/cactus_gh.py`, `cactus report` |
 | Module library | `cactus-module-library` 1 | `src/cactus/devices.py` | `scripts/build_module_library.py` | `cactus.devices` |
+| Embodied carbon | `cactus-embodied` 1 | `src/cactus/data/embodied.json`, `analysis.load_embodied` | by hand, with sources | `cactus run --carbon`, `--embodied` overrides |
 
 Cell order inside a module is the depth-first order of its type's `Cells` leaves. Built-in types from `bypass_circuit` have consecutive cells per bypass group; the panelizer numbers cells column by column.
 
@@ -124,6 +129,6 @@ Write a record in `docs/decisions/` only if the decision (a) chooses between rea
 - Don't hardcode personal absolute paths.
 - Don't sample every Nth hour; it aliases with the day. Sample whole days (`--every-day`).
 - Don't fork worker processes after numpy and pvlib are loaded; `simulate` uses spawn.
-- Don't add a default for a carbon factor or a grid intensity; they come from the caller.
+- Don't put a carbon factor in code. Embodied factors come from sourced data (`cactus/data/embodied.json` or the caller's `--embodied` file); grid intensity always comes from the caller (ADR-009).
 - Don't edit before a plan is agreed. Present a plan with numbered questions and wait.
 - Don't commit unless Justin asks.

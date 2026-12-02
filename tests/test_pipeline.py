@@ -292,14 +292,13 @@ def test_workers_give_same_result(weather):
 
 
 def test_carbon_payback():
+    # avoided kg per year, embodied kg (signature changed 2026-12-02, report-maps.md)
     assert analysis.carbon_payback_years(
-        1000, 0.1, 250, degradation_per_year=0
+        100, 250, degradation_per_year=0, lifetime_years=25
     ) == pytest.approx(2.5)
-    assert analysis.carbon_payback_years(10, 0.1, 250, lifetime_years=30) == float(
-        "inf"
-    )
+    assert analysis.carbon_payback_years(1, 250, lifetime_years=30) == float("inf")
     with pytest.raises(ValueError):
-        analysis.carbon_payback_years(-1, 0.1, 1)
+        analysis.carbon_payback_years(-1, 1)
 
 
 def test_embodied_carbon_counts():
