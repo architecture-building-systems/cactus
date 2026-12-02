@@ -158,3 +158,9 @@ Not done: **Justin has not yet looked at the report** (part of "finished means")
 ### Questions back to planning
 1. Confirm item 1 (unfold axis follows the panelizer, against the plan text).
 2. Should the main run get its own label (`--label`) instead of the folder name?
+
+Answers (Justin, 2026-12-02):
+1. Unfold axis: follow the panelizer (up x normal). Accepted.
+2. Main run label: the folder name is fine; no `--label`.
+3. Look accepted. The roof will always dominate a shared scale: give separate legends (scope of the follow-up plan).
+4. New request: carbon payback per module, roof separate from facades, as a second unfolded map; and a third unfolded map of each module's contribution to system loss. Follow-up plan, not yet written.
