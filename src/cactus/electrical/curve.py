@@ -49,6 +49,15 @@ class IVCurve:
         object.__setattr__(self, "current", current)
         object.__setattr__(self, "voltage", voltage)
 
+    @classmethod
+    def _trusted(cls, current: np.ndarray, voltage: np.ndarray) -> "IVCurve":
+        """Build without validation. Only for results that are valid by
+        construction (a sum of valid curves on a shared grid)."""
+        curve = object.__new__(cls)
+        object.__setattr__(curve, "current", current)
+        object.__setattr__(curve, "voltage", voltage)
+        return curve
+
 
 def current_grid(lo: float, hi: float, n_points: int = 600) -> np.ndarray:
     """Current grid of ``n_points`` from ``lo`` to ``hi`` that contains 0 A exactly.
@@ -78,6 +87,36 @@ def bypass(curve: IVCurve, diode_voltage: float = 0.5) -> IVCurve:
     return IVCurve(curve.current, np.maximum(curve.voltage, -diode_voltage))
 
 
+def blocking(
+    curve: IVCurve, forward_voltage: float = 0.5, reverse_voltage: float = 1000.0
+) -> IVCurve:
+    """Ideal blocking diode in series with ``curve``.
+
+    Above the curve's open-circuit voltage the diode blocks: the result leaks
+    at most ``1e-6`` of the curve's top current up to ``reverse_voltage``
+    above the open-circuit voltage, so it never limits the voltage range a
+    ``parallel`` connection shares. The curve's own reverse-bias samples are
+    dropped. At non-negative current the voltage is the curve's minus
+    ``forward_voltage``. ``curve.current`` must contain 0.0 A.
+    """
+    if forward_voltage < 0:
+        raise ValueError(f"forward_voltage must be >= 0, got {forward_voltage}")
+    if reverse_voltage <= 0:
+        raise ValueError(f"reverse_voltage must be > 0, got {reverse_voltage}")
+    if curve.current[-1] <= 0:
+        raise ValueError("a blocked curve needs positive current")
+    zero = np.flatnonzero(curve.current == 0.0)
+    if zero.size != 1:
+        raise ValueError("a blocked curve's current must contain 0.0 A")
+    k = int(zero[0])
+    leak = 1e-6 * curve.current[-1]
+    current = np.concatenate([[-leak], curve.current[k:]])
+    voltage = np.concatenate(
+        [[curve.voltage[k] + reverse_voltage], curve.voltage[k:] - forward_voltage]
+    )
+    return IVCurve(current, voltage)
+
+
 def series(curves: Sequence[IVCurve], n_points: int = 600) -> IVCurve:
     """Curves in series: voltages added at equal current.
 
@@ -97,6 +136,11 @@ def series(curves: Sequence[IVCurve], n_points: int = 600) -> IVCurve:
             "zero and positive current"
         )
     grid = current_grid(lo, hi, n_points)
+    if all(
+        c.current.size == grid.size and np.array_equal(c.current, grid) for c in curves
+    ):
+        # Every operand is already on this grid: adding voltages is exact.
+        return IVCurve._trusted(grid, np.sum([c.voltage for c in curves], axis=0))
     # grid lies inside every operand's current range: no end value is repeated.
     voltage = sum(np.interp(grid, c.current, c.voltage) for c in curves)
     return IVCurve(grid, voltage)
@@ -152,9 +196,13 @@ def parallel(curves: Sequence[IVCurve], n_points: int = 600) -> IVCurve:
 def max_power_point(curve: IVCurve) -> tuple[float, float, float]:
     """Current, voltage and power at the maximum power point.
 
-    Only points with non-negative current and voltage count. The best sample
-    is refined with a parabola through it and its two neighbours.
-    Returns ``(0.0, 0.0, 0.0)`` if no point has positive power.
+    The curve is piecewise linear between its samples, so power along each
+    segment is a quadratic in the segment parameter; the maximum is taken
+    exactly over all segments whose ends both have non-negative current and
+    voltage. The result is a point on the curve: power equals current times
+    voltage. (A parabola through the best sample and its neighbours, used
+    before, overshoots at bypass kinks.) Returns ``(0.0, 0.0, 0.0)`` if no
+    point has positive power.
     """
     current, voltage = curve.current, curve.voltage
     valid = (current >= 0) & (voltage >= 0)
@@ -162,15 +210,21 @@ def max_power_point(curve: IVCurve) -> tuple[float, float, float]:
     k = int(np.argmax(power))
     if power[k] <= 0:
         return 0.0, 0.0, 0.0
-    if 0 < k < power.size - 1 and valid[k - 1] and valid[k + 1]:
-        v3 = voltage[k - 1 : k + 2]
-        i3 = current[k - 1 : k + 2]
-        if np.ptp(v3) > 0:
-            a = np.polyfit(v3, power[k - 1 : k + 2], 2)
-            if a[0] < 0:
-                v_peak = -a[1] / (2 * a[0])
-                if v3.min() <= v_peak <= v3.max():
-                    # v_peak lies inside the three points; reverse so voltage increases.
-                    i_peak = np.interp(v_peak, v3[::-1], i3[::-1])
-                    return float(i_peak), float(v_peak), float(np.polyval(a, v_peak))
-    return float(current[k]), float(voltage[k]), float(power[k])
+    best = (float(current[k]), float(voltage[k]), float(power[k]))
+    seg = valid[:-1] & valid[1:]
+    i0, v0 = current[:-1][seg], voltage[:-1][seg]
+    di, dv = np.diff(current)[seg], np.diff(voltage)[seg]
+    # p(t) = (i0 + t di)(v0 + t dv); interior maximum where p'(t) = 0 and p'' < 0
+    a = di * dv
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t = np.where(a < 0, -(i0 * dv + v0 * di) / (2 * a), -1.0)
+    inside = (t > 0) & (t < 1)
+    if np.any(inside):
+        ti = t[inside]
+        ii = i0[inside] + ti * di[inside]
+        vi = v0[inside] + ti * dv[inside]
+        pi = ii * vi
+        j = int(np.argmax(pi))
+        if pi[j] > best[2]:
+            best = (float(ii[j]), float(vi[j]), float(pi[j]))
+    return best

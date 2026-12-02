@@ -1,0 +1,219 @@
+{
+ "format": "cactus-module-library",
+ "version": 1,
+ "module_types": [
+  {
+   "name": "teraslate-110",
+   "cell": {
+    "I_L_ref": 8.502455800737732,
+    "I_o_ref": 2.2744778283252505e-12,
+    "R_s": 0.006226396497680251,
+    "R_sh_ref": 21.55075931736232,
+    "a_ref": 0.02389519796630983,
+    "alpha_sc": 0.003315,
+    "EgRef": 1.121,
+    "dEgdT": -0.0002677,
+    "breakdown_voltage": -15.0,
+    "breakdown_factor": 0.002,
+    "breakdown_exp": 3.28
+   },
+   "circuit": {
+    "type": "series",
+    "bypass": null,
+    "blocking": null,
+    "children": [
+     {
+      "type": "series",
+      "bypass": {
+       "forward_voltage": 0.5,
+       "reverse_voltage": 1000.0
+      },
+      "blocking": null,
+      "children": [
+       {
+        "type": "cells",
+        "count": 12
+       }
+      ]
+     },
+     {
+      "type": "series",
+      "bypass": {
+       "forward_voltage": 0.5,
+       "reverse_voltage": 1000.0
+      },
+      "blocking": null,
+      "children": [
+       {
+        "type": "cells",
+        "count": 12
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "d001-halfcut-144",
+   "cell": {
+    "I_L_ref": 5.671496955,
+    "I_o_ref": 8.85e-12,
+    "R_s": 0.005628439527777778,
+    "R_sh_ref": 21.31878591111111,
+    "a_ref": 0.025396630708333333,
+    "alpha_sc": 0.00017,
+    "EgRef": 1.121,
+    "dEgdT": -0.0002677,
+    "breakdown_voltage": -15.0,
+    "breakdown_factor": 0.002,
+    "breakdown_exp": 3.28
+   },
+   "circuit": {
+    "type": "series",
+    "bypass": null,
+    "blocking": null,
+    "children": [
+     {
+      "type": "series",
+      "bypass": {
+       "forward_voltage": 0.5,
+       "reverse_voltage": 1000.0
+      },
+      "blocking": null,
+      "children": [
+       {
+        "type": "parallel",
+        "children": [
+         {
+          "type": "cells",
+          "count": 24
+         },
+         {
+          "type": "cells",
+          "count": 24
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "series",
+      "bypass": {
+       "forward_voltage": 0.5,
+       "reverse_voltage": 1000.0
+      },
+      "blocking": null,
+      "children": [
+       {
+        "type": "parallel",
+        "children": [
+         {
+          "type": "cells",
+          "count": 24
+         },
+         {
+          "type": "cells",
+          "count": 24
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "series",
+      "bypass": {
+       "forward_voltage": 0.5,
+       "reverse_voltage": 1000.0
+      },
+      "blocking": null,
+      "children": [
+       {
+        "type": "parallel",
+        "children": [
+         {
+          "type": "cells",
+          "count": 24
+         },
+         {
+          "type": "cells",
+          "count": 24
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "d022-54",
+   "cell": {
+    "I_L_ref": 9.711588,
+    "I_o_ref": 1.77e-11,
+    "R_s": 0.002575148148148148,
+    "R_sh_ref": 2.155649388888889,
+    "a_ref": 0.025866166666666666,
+    "alpha_sc": 0.00291,
+    "EgRef": 1.121,
+    "dEgdT": -0.0002677,
+    "breakdown_voltage": -15.0,
+    "breakdown_factor": 0.002,
+    "breakdown_exp": 3.28
+   },
+   "circuit": {
+    "type": "series",
+    "bypass": null,
+    "blocking": null,
+    "children": [
+     {
+      "type": "series",
+      "bypass": {
+       "forward_voltage": 0.5,
+       "reverse_voltage": 1000.0
+      },
+      "blocking": null,
+      "children": [
+       {
+        "type": "cells",
+        "count": 18
+       }
+      ]
+     },
+     {
+      "type": "series",
+      "bypass": {
+       "forward_voltage": 0.5,
+       "reverse_voltage": 1000.0
+      },
+      "blocking": null,
+      "children": [
+       {
+        "type": "cells",
+        "count": 18
+       }
+      ]
+     },
+     {
+      "type": "series",
+      "bypass": {
+       "forward_voltage": 0.5,
+       "reverse_voltage": 1000.0
+      },
+      "blocking": null,
+      "children": [
+       {
+        "type": "cells",
+        "count": 18
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "sources": {
+  "teraslate-110": "3S Swiss Solar Solutions TeraSlate size S, 110 Wp, 24 cells, two bypass diodes (split 12/12 assumed). Fitted with pvlib fit_desoto to the datasheet values in bipv-heat-analysis/.../single_module_tests_IV/teraslate_110Wp_data.txt: Vmp 13.6 V, Imp 8.1 A, Voc 16.6 V, Isc 8.5 A, alpha 0.039 %/K, beta -0.244 %/K.",
+  "d001-halfcut-144": "IPV_Workbench device D001 (cactus_devices.csv): typical 144 half-cell mono-Si module, 72 cells in series x 2 in parallel, three bypass diodes.",
+  "d022-54": "IPV_Workbench device D022 (cactus_devices.csv): Solarinnova 54-cell mono-Si module with LG275N9K-G4 cell characteristics, 54 cells in series, three bypass diodes (diode count assumed)."
+ }
+}

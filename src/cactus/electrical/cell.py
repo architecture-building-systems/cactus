@@ -164,25 +164,40 @@ def cell_voltage_at_current(
     reverse = np.linspace(0.97 * params.breakdown_voltage, 0.0, half, endpoint=False)
     u = np.linspace(0.0, 1.0, half)
 
-    out = np.empty((irradiance.size, grid.size))
-    for k in range(irradiance.size):
-        forward = vd_max[k] * (1.0 - (1.0 - u) ** 2)
-        vd = np.concatenate([reverse, forward])
-        i, v, _ = singlediode.bishop88(
-            vd, il[k], i0[k], rs[k], rsh[k], nnsvth[k], **breakdown
+    # All cells at once: diode voltages of shape (n_cells, n_sample).
+    forward = vd_max[:, None] * (1.0 - (1.0 - u[None, :]) ** 2)
+    vd = np.concatenate(
+        [np.broadcast_to(reverse, (irradiance.size, half)), forward], axis=1
+    )
+    col = (slice(None), None)
+    i, v, _ = singlediode.bishop88(
+        vd, il[col], i0[col], rs[col], rsh[col], nnsvth[col], **breakdown
+    )
+    # Current falls as diode voltage rises; reverse so current increases.
+    i, v = np.asarray(i)[:, ::-1], np.asarray(v)[:, ::-1]
+    bad = np.flatnonzero(~np.all(np.diff(i, axis=1) > 0, axis=1))
+    if bad.size:
+        raise ValueError(f"sampled current of cell {bad[0]} is not strictly increasing")
+    low = np.flatnonzero(grid[0] < i[:, 0])
+    if low.size:
+        k = low[0]
+        raise ValueError(
+            f"current_grid starts at {grid[0]} A, below the lowest sampled "
+            f"current {i[k, 0]} A of cell {k}"
         )
-        # Current falls as diode voltage rises; reverse so current increases.
-        i, v = i[::-1], v[::-1]
-        if not np.all(np.diff(i) > 0):
-            raise ValueError(f"sampled current of cell {k} is not strictly increasing")
-        if grid[0] < i[0]:
-            raise ValueError(
-                f"current_grid starts at {grid[0]} A, below the lowest sampled "
-                f"current {i[0]} A of cell {k}"
-            )
-        # Breakdown rule: above the highest sampled current the cell sits at its
-        # breakdown voltage. This is the only place an end value is set by np.interp.
-        out[k] = np.interp(grid, i, v, right=params.breakdown_voltage)
+    # Breakdown rule: above the highest sampled current the cell sits at its
+    # breakdown voltage. This is the only place an end value is set this way.
+    return _interp_rows(grid, i, v, right=params.breakdown_voltage)
+
+
+def _interp_rows(x, xp, fp, right):
+    """``np.interp(x, xp[k], fp[k], right=right)`` for every row ``k``.
+
+    ``xp`` rows are strictly increasing and every ``x`` is >= ``xp[k, 0]``.
+    """
+    out = np.empty((xp.shape[0], x.size))
+    for k in range(xp.shape[0]):
+        out[k] = np.interp(x, xp[k], fp[k], right=right)
     return out
 
 

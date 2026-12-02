@@ -7,11 +7,20 @@ from .cell import (
     cell_parameters_from_module,
     cell_voltage_at_current,
 )
-from .curve import IVCurve, bypass, current_grid, max_power_point, parallel, series
+from .curve import (
+    IVCurve,
+    blocking,
+    bypass,
+    current_grid,
+    max_power_point,
+    parallel,
+    series,
+)
 
 __all__ = [
     "CellParameters",
     "IVCurve",
+    "blocking",
     "bypass",
     "cell_current_grid",
     "cell_curves",

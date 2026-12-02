@@ -19,3 +19,6 @@ dist/
 *.lz4
 *.ill
 *.pickle
+
+# Local inputs copied for reference cases (not versioned)
+.local/

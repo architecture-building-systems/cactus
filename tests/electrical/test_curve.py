@@ -39,7 +39,11 @@ def test_parallel_identity(unshaded):
     i1, _, p1 = max_power_point(unshaded)
     i3, _, p3 = max_power_point(three)
     assert p3 == pytest.approx(3 * p1, rel=2e-4)
-    assert i3 == pytest.approx(3 * i1, rel=1e-3)
+    # The exact maximum of a piecewise-linear curve may sit anywhere on the flat
+    # top: compare the currents within one step of the resampled grid (changed
+    # 2026-12-02 with the exact max_power_point; before, rel 1e-3).
+    step = float(np.max(np.diff(three.current)))
+    assert abs(i3 - 3 * i1) <= step
 
 
 def _current_at(curve, v):
@@ -191,3 +195,24 @@ def test_combined_grids_contain_zero(cell, grid, unshaded):
     for curve in (series([one] * 10), tier, series([tier, tier])):
         assert curve.current.size == 600
         assert np.count_nonzero(curve.current == 0.0) == 1
+
+
+def test_mpp_is_a_point_on_the_curve_at_a_kink():
+    """At a bypass kink the best sample's neighbours straddle the bend; the
+    maximum must be a point of the piecewise-linear curve (P = I V), never
+    above it (found in plan docs/plans/report-maps.md, build report)."""
+    curve = IVCurve(
+        np.array([0.0, 0.90693292, 0.93618882, 0.96544472, 1.0]),
+        np.array([16.0, 15.44978446, 15.39236029, 10.78338419, 0.0]),
+    )
+    i, v, p = max_power_point(curve)
+    assert p == pytest.approx(i * v, rel=1e-12)
+    t = np.linspace(0.0, 1.0, 100001)
+    dense = max(
+        float(np.max((a0 + t * (a1 - a0)) * (b0 + t * (b1 - b0))))
+        for a0, a1, b0, b1 in zip(
+            curve.current[:-1], curve.current[1:], curve.voltage[:-1], curve.voltage[1:]
+        )
+    )
+    assert p == pytest.approx(dense, rel=1e-8)
+    assert p < 14.5

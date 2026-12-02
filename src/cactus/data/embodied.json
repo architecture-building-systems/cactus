@@ -1,0 +1,20 @@
+{
+ "format": "cactus-embodied",
+ "version": 1,
+ "converter": {
+  "per_kwp": {"2.5": 144, "5": 115, "10": 92.5, "20": 74.1},
+  "unit": "kgCO2e/kWp",
+  "lifetime_years": 15,
+  "units_per_system_lifetime": 2,
+  "outside_range": "hold end values",
+  "source": "KBOB Ökobilanzdaten im Baubereich v9.0, Wechselrichter 2.5/5/10/20 kW (IDs 34.032-34.035, Herstellung inkl. Entsorgung, per kWp); Tschümperlin, Stolz, Frischknecht (2016) Life cycle assessment of low power solar inverters (2.5 to 20 kW), treeze for SFOE. Held at the end values below 2.5 kW and above 20 kW (Justin McCarty, 2026-12-02). Two units per 25-year system life (one replacement)."
+ },
+ "modules": {
+  "d001-halfcut-144": {"kgco2e_per_m2": 246.7, "source": "ACACIA (Galimshina et al. 2024, Renewable Energy 236:121404): monocrystalline, RER, glass + tempering, EVA, PET back sheet, junction box, wires, assembly electricity, no frame"},
+  "teraslate-110": {"kgco2e_per_m2": 246.7, "source": "as d001-halfcut-144"},
+  "d022-54": {"kgco2e_per_m2": 246.7, "source": "as d001-halfcut-144"}
+ },
+ "lifetime_years": 25,
+ "degradation_per_year": 0.0054,
+ "source_lifetime": "McCarty et al. (2025) Shade Happens, IOP Conf. Ser. Earth Environ. Sci. 1554 012045: 25 years, 0.54 %/yr linear"
+}

@@ -1,9 +1,13 @@
 # Migration from IPV_Workbench to CACTUS
 
-Status: Approved (phase order approved by Justin 2026-11-10; phase 0 done on branch `bootstrap`; each later phase has its own plan)
+Status: Approved. Phases 0 and 1 done (PRs #1 to #3); phases 2a to 8 built 2026-12-01 on branch `build-v0.1`, awaiting review (`topology.md`, `build-v0.1.md`).
 Date: 2026-11-10. Code checked at IPV_Workbench `v1_dev` 2c5486b and cactus `main` cc3e927.
 
 Detail behind the findings is in the claude.ai Project "CACTUS": `claude/ipv-workbench-review-2026-11-10.md` and `claude/shade-happens-review-2026-11-10.md`.
+
+## 0. Goal (Justin, 2026-12-01)
+
+CACTUS is, in this order: (2) a design tool for students and practitioners, (1) a research instrument, (3) a design-space explorer. Consequences: speed is a requirement, a path without Radiance and without Rhino exists, and every number stays defensible. Justin asked to finish the whole build in one session; see `build-v0.1.md` section 0.
 
 ## 1. What the code says
 
@@ -38,7 +42,7 @@ A headless library that runs a case from files, with front ends attached through
 
 ### 3.2 Topology as data
 
-One description of the circuit: a tree of series and parallel connections, with cross ties, bypass and blocking diodes, and converter placement. The electrical solve and the component count for carbon and cost both read it. The library warns on parallel strings of unequal module count, series modules of different current class, and strings outside a converter's voltage window.
+One description of the circuit: a tree of series and parallel connections, with bypass and blocking diodes and converter placement. Cross ties are not needed (Justin, 2026-11-11). Design in `topology.md`. The electrical solve and the component count for carbon and cost both read it. The library warns on parallel strings of unequal module count, series modules of different current class, and strings outside a converter's voltage window.
 
 ### 3.3 Data
 
@@ -58,7 +62,8 @@ Rejected alternatives: a full custom design GUI first (rebuilds 3D geometry auth
 |---|---|---|---|
 | 0 | Bootstrap: AGENTS.md, CLAUDE.md, ADR-000, plans, pyproject for uv and Python 3.13, empty package | repo root, `docs/` | package imports |
 | 1 | Electrical core: cell IV curve; series assembly with per-group bypass and fold kept; parallel assembly; maximum power point | `src/cactus/electrical/` | invariants 1 to 4; R1 |
-| 2 | Topology as data, checks, converters | `src/cactus/topology/` | invariant 7; R2 |
+| 2a | Topology as data: series/parallel tree, bypass and blocking diodes, warning checks, parallel range check, JSON (plan `topology.md`) | `src/cactus/topology/` | invariant 7; R2 |
+| 2b | (built, `build-v0.1.md` 2) Converters: module optimisers, per-string MPPT, microinverters, central inverter window; voltage-window warning | `src/cactus/topology/` | R2 with converters |
 | 3 | Data model, layout file format, one-off reader for the legacy panelizer pickle | `src/cactus/model/`, `src/cactus/io/` | round trip of a legacy export |
 | 4 | Effective irradiance and cell temperature; sensor-to-cell mapping; R3 re-run from stored Radiance results | `src/cactus/irradiance/`, `src/cactus/thermal/` | invariants 5 and 6; R3 against the simple model |
 | 5 | Radiance 2-phase runner | `src/cactus/irradiance/` | one surface against stored results |
@@ -97,7 +102,7 @@ Decisions (Justin, 2026-11-10):
 - A corrected re-run of `26_shade_happens` is the first end-to-end validation case, using its existing geometry and Radiance results.
 
 - Students use Rhino 8.
-- No measured module IV data is available; phase 1 is validated against analytic cases and pvlib.
+- Phase 1 is validated against analytic cases and pvlib. Measured IV data does exist (corrected 2026-11-11): `bipv-heat-analysis` holds about 5,200 IV sweeps of a string of 12 3S TeraSlate 110 Wp modules under the ZCBSL artificial sun (July to September 2025) and single-module sweeps from March 2026. What it can and cannot validate is in `topology.md` section 1.2; it becomes validation case V1 in phase 4.
 - Distribution name is `solar-cactus` (`cactus` is taken on PyPI); import name stays `cactus`.
 - Phase order approved. Development is done by separate building sessions from plans prepared here (see `README.md` in this folder).
 

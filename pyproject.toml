@@ -9,11 +9,22 @@ requires-python = ">=3.13"
 authors = [{ name = "Justin McCarty" }]
 dependencies = [
     "numpy",
+    "pandas",
     "pvlib",
+    "scipy",
 ]
+
+[project.optional-dependencies]
+# PDF report (cactus report); without it the rest of CACTUS works.
+report = ["matplotlib"]
+
+[project.scripts]
+cactus = "cactus.cli:main"
 
 [dependency-groups]
 dev = [
+    "matplotlib",  # so the report tests run with a plain `uv sync`
+    "pypdf",
     "pytest",
     "ruff",
 ]
@@ -27,3 +38,12 @@ packages = ["src/cactus"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff.lint]
+# Invalid input of any kind raises ValueError (AGENTS.md, Don't list), including
+# a value of the wrong type in a layout or topology file.
+extend-ignore = ["TRY004"]
+
+[tool.ruff.lint.per-file-ignores]
+# Grasshopper component scripts: inputs are globals injected by Grasshopper.
+"grasshopper/component_*.py" = ["F821"]
