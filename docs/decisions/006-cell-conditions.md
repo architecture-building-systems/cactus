@@ -1,6 +1,6 @@
 # ADR-006: Cell conditions and time steps
 **Date:** 2026-12-01
-**Status:** Accepted (defaults to confirm, `docs/plans/build-v0.1.md` section 9)
+**Status:** Accepted (defaults in `docs/plans/build-v0.1.md` section 9 confirmed by Justin 2026-12-01)
 
 ## Context
 Phase 4 turns weather and irradiance into per-cell, per-hour irradiance and temperature, and solves every hour. The Workbench computed solar position in UTC, capped temperatures at 40 degC through a lookup table, and mapped cells to the nearest sensor without checking the distance.

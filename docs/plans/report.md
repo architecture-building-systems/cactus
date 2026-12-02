@@ -1,6 +1,6 @@
 # Standard report (PDF) plan
 
-Status: Built (awaiting review)
+Status: Done (ADR-008, merged to main 2026-12-02)
 Date: 2026-12-01. Code checked at cactus `example-zurich-street` (from `build-v0.1` 6ba5e30, plus the ADR-007 Radiance change).
 Branch for the work: `report`, created from `example-zurich-street` (it needs ADR-007 and the example)
 Depends on: `build-v0.1.md` (Built), ADR-007.

@@ -1,5 +1,5 @@
 # Report maps: carbon payback, shading loss, one colour scale — plan
-Status: Built (awaiting review)
+Status: Done (ADR-009, merged to main 2026-12-02)
 Date: 2026-12-02. Code checked at cactus `report` ebb3dee (results version 2, report built, awaiting review).
 Branch for the work: `report-maps`, created from `report` once `report.md` is reviewed.
 Depends on: `report.md` (Built), ADR-008.

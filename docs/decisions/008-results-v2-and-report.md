@@ -1,6 +1,6 @@
 # ADR-008: Results file version 2 and the standard PDF report
 **Date:** 2026-12-01
-**Status:** Proposed
+**Status:** Accepted
 
 ## Context
 Students and practitioners need one standard document per design: annual and monthly energy, the wiring comparison, hourly production, shading loss and a map of the modules. Results version 1 holds annual and monthly totals only, so a report made from it cannot draw a heatmap, a map for central or string wirings, or name its inputs. Plan: `docs/plans/report.md` (approved by Justin 2026-12-01, answers in its section 7).

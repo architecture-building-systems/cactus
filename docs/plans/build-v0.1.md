@@ -1,6 +1,6 @@
 # Build to v0.1: converters, layout file, time series, Radiance, CLI and Grasshopper, analysis, panelizer
 
-Status: Built (awaiting review)
+Status: Done (ADRs 001, 002, 003, 005, 006; merged to main 2026-12-02)
 Date: 2026-12-01. Code checked at cactus `phase-2a-topology` (on `main` 3bb2762) with phase 2a built in the same session.
 Branch for the work: `build-v0.1` (from `phase-2a-topology`)
 Depends on: `topology.md` (phase 2a)

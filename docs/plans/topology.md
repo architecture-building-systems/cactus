@@ -1,6 +1,6 @@
 # Topology as data plan (phase 2a)
 
-@@
+Status: Done (ADR-003, merged to main 2026-12-02)
 Date: 2026-11-11. Code checked at cactus `main` 3bb2762.
 Branch for the work: `phase-2a-topology`
 Depends on: `electrical-core.md` (Done)

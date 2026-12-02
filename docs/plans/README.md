@@ -6,10 +6,10 @@ One file per piece of work. Status values: Draft, Approved, In progress, Built (
 |---|---|---|---|
 | [migration.md](migration.md) | Approved | | Order of work to a first end-to-end release. Phases 0 and 1 done; 2a to 8 built. |
 | [electrical-core.md](electrical-core.md) | Done (ADR-004, PR #2) | `phase-1-electrical-core` | Phase 1, closed 2026-11-11. |
-| [topology.md](topology.md) | Built (awaiting review) | `build-v0.1` | Phase 2a. Questions in section 8 answered with defaults, to confirm. |
-| [build-v0.1.md](build-v0.1.md) | Built (awaiting review) | `build-v0.1` | Phases 2b to 8 in one plan (Justin, 2026-12-01: "finish the entire build"). Decisions to review in section 9; not done in section 10. |
-| [report.md](report.md) | Built (awaiting review) | `report` | Standard PDF report and results version 2 (ADR-008, Proposed). Justin to look at the Zurich report; choices to confirm in section 8. |
-| [report-maps.md](report-maps.md) | Built (awaiting review) | `report-maps` | Carbon payback and shading-loss maps, one legend, carbon at run time; also fixed max_power_point at bypass kinks (ADR-009). Zurich: no wiring repays on the facade; roof 16.9 years. |
+| [topology.md](topology.md) | Done (ADR-003) | `build-v0.1` | Phase 2a; merged 2026-12-02. |
+| [build-v0.1.md](build-v0.1.md) | Done | `build-v0.1` | Phases 2b to 8; defaults confirmed 2026-12-01; merged 2026-12-02. R3 to rerun after the max_power_point fix (ADR-009). |
+| [report.md](report.md) | Done (ADR-008) | `report` | Standard PDF report and results version 2; merged 2026-12-02. |
+| [report-maps.md](report-maps.md) | Done (ADR-009) | `report-maps` | Carbon payback and shading-loss maps, operating-point module shares, exact maximum power point; merged 2026-12-02. |
 
 ## How work is split between sessions
 

@@ -1,6 +1,6 @@
 # ADR-009: Embodied carbon as sourced data, module energy from the operating point
 **Date:** 2026-12-02
-**Status:** Proposed
+**Status:** Accepted
 
 ## Context
 The report needs carbon payback per module and per system (plan `docs/plans/report-maps.md`). Until now CACTUS had no embodied-carbon defaults (AGENTS.md: "no default for a carbon factor") and no per-module energy inside strings, only each module's ideal power. The Shade Happens converter curve turned out to rest on two errors (per-kWp KBOB values divided by kW again; the fit applied without multiplying by capacity). KBOB v9.0 gives inverters per kWp: 144, 115, 92.5, 74.1 kgCO2e/kWp at 2.5, 5, 10, 20 kW (treeze 2016: 358 kg for one 2.5 kW unit, 15-year life). While building, the maximum power point refinement (a parabola through three samples) was found to overshoot at bypass kinks: up to +175 % in a single solve, +1.5 % of annual energy on the Zurich street geometry under fine partial shade.

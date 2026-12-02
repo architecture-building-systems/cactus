@@ -1,6 +1,6 @@
 # ADR-003: Topology as one description for the electrical solve and the component count
 **Date:** 2026-12-01
-**Status:** Accepted (Justin to confirm the defaults in `docs/plans/topology.md` section 8 and `docs/plans/build-v0.1.md` section 9)
+**Status:** Accepted (defaults in `docs/plans/topology.md` section 8 and `docs/plans/build-v0.1.md` section 9 confirmed by Justin 2026-12-01)
 
 ## Context
 In `26_shade_happens` the topology lived in ad-hoc scripts, and the power model and the carbon model assumed different hardware (one MPPT per size class against a converter per string). Invariant 7.
