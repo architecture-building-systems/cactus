@@ -14,11 +14,17 @@ dependencies = [
     "scipy",
 ]
 
+[project.optional-dependencies]
+# PDF report (cactus report); without it the rest of CACTUS works.
+report = ["matplotlib"]
+
 [project.scripts]
 cactus = "cactus.cli:main"
 
 [dependency-groups]
 dev = [
+    "matplotlib",  # so the report tests run with a plain `uv sync`
+    "pypdf",
     "pytest",
     "ruff",
 ]

@@ -3,9 +3,43 @@
 No factor here has a hidden default: embodied carbon factors and grid
 intensities come from the caller, because they depend on the project and the
 data source.
+
+Results file (contract with front ends, see AGENTS.md "Contracts"; ADR-005,
+version 2 in ADR-008)::
+
+    {"format": "cactus-results", "version": 2, "cactus_version": "0.0.1",
+     "summary": {"energy_kwh": ..., "rated_kwp": ...,
+                 "specific_yield_kwh_per_kwp": ..., "hours_per_step": ...,
+                 "n_steps": ..., "monthly_kwh": {"1": ..., ...},
+                 ["area_m2", "energy_kwh_per_m2",
+                  "ideal_module_level_kwh", "wiring_loss_fraction"]},
+     "components": {"modules": {...}, "cells": ..., "bypass_diodes": ...,
+                    "blocking_diodes": ..., "converters": {...}},
+     "converters": {"<path>": kWh, ...},
+     "modules": {"<name>": {"surface": "F1" | null,
+                            "irradiation_kwh_m2": ...,   # version 2
+                            "ideal_kwh": ...}},          # module-level runs only
+     "warnings": [...],
+     # version 2 only:
+     "hours_per_step": 1.0,
+     "hours": [0, 1, ...],          # hour of the year (0..8759) of every step
+     "hourly_w": [...],             # array power at every step (W)
+     "inputs": {"weather": {"file": "zrh.epw", "sha256": "..."},
+                "layout_sha256": "...",
+                "irradiance": {"source": "radiance" | "sensors" | "unshaded",
+                               "radiance": {<radiance.json>} | null},
+                "every_day": 1, ["days": [..]]} | null}
+
+``irradiation_kwh_m2`` is the annual effective irradiation of a module (the
+mean of its cells, after angular loss), scaled by ``hours_per_step`` like the
+energy. Version 1 lacks the fields marked version 2; ``read_results`` reads
+both.
 """
 
+import hashlib
+import json
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -15,7 +49,9 @@ from .simulate import SimulationResult
 from .topology import count_components, module_type_mpp
 
 RESULTS_FORMAT = "cactus-results"
-RESULTS_VERSION = 1
+RESULTS_VERSION = 2
+RESULTS_VERSIONS_READ = (1, 2)
+IRRADIANCE_SOURCES = ("radiance", "sensors", "unshaded")
 
 
 def rated_power_w(topology) -> float:
@@ -58,15 +94,72 @@ def summary(result: SimulationResult, layout, hours_per_step: float = 1.0) -> di
     return out
 
 
-def results_document(
-    result: SimulationResult, layout, hours_per_step: float = 1.0, warnings=()
+def file_sha256(path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def run_inputs(
+    weather_path,
+    layout_path,
+    irradiance: str,
+    every_day: int = 1,
+    radiance: dict | None = None,
+    days=None,
 ) -> dict:
-    """The results file read by front ends (format ``cactus-results``, version 1)."""
+    """The ``inputs`` block of a results file: what a run was made from.
+
+    ``irradiance``: ``"radiance"``, ``"sensors"`` or ``"unshaded"``.
+    ``radiance``: the contents of the Radiance run's ``radiance.json``.
+    """
+    if irradiance not in IRRADIANCE_SOURCES:
+        raise ValueError(
+            f"irradiance must be one of {IRRADIANCE_SOURCES}, got {irradiance!r}"
+        )
+    if every_day < 1:
+        raise ValueError("every_day must be >= 1")
+    out = {
+        "weather": {
+            "file": Path(weather_path).name,
+            "sha256": file_sha256(weather_path),
+        },
+        "layout_sha256": file_sha256(layout_path),
+        "irradiance": {"source": irradiance, "radiance": radiance},
+        "every_day": int(every_day),
+    }
+    if days is not None:
+        out["days"] = [int(d) for d in days]
+    return out
+
+
+def results_document(
+    result: SimulationResult,
+    layout,
+    hours_per_step: float = 1.0,
+    warnings=(),
+    inputs: dict | None = None,
+) -> dict:
+    """The results file read by front ends (format ``cactus-results``, version 2).
+
+    ``inputs``: from ``run_inputs``; ``None`` writes ``null`` (not recorded).
+    """
+    if result.module_irradiance is None:
+        raise ValueError(
+            "the result has no module irradiance (results version 2 needs it); "
+            "use cactus.simulate.simulate"
+        )
     topo = layout.topology
     counts = count_components(topo)
+    irradiation = result.module_irradiance.sum(axis=0) * hours_per_step / 1000.0
     modules = {}
     for k, name in enumerate(result.module_names):
-        entry = {"surface": layout.surfaces.get(name)}
+        entry = {
+            "surface": layout.surfaces.get(name),
+            "irradiation_kwh_m2": float(irradiation[k]),
+        }
         if result.modules is not None:
             entry["ideal_kwh"] = float(
                 result.modules[:, k].sum() * hours_per_step / 1000.0
@@ -90,7 +183,32 @@ def results_document(
         },
         "modules": modules,
         "warnings": list(warnings),
+        "hours_per_step": hours_per_step,
+        "hours": hour_of_year(result.times).tolist(),
+        "hourly_w": [float(p) for p in result.power],
+        "inputs": inputs,
     }
+
+
+def hour_of_year(times) -> np.ndarray:
+    """Row of each (mid-hour) timestamp in an 8760-hour year, 0 to 8759."""
+    return ((times.day_of_year - 1) * 24 + times.hour).to_numpy().astype(int)
+
+
+def read_results(source) -> dict:
+    """A results document from a path or a dict; versions 1 and 2.
+
+    Raises ``ValueError`` for another format or version.
+    """
+    doc = source if isinstance(source, dict) else json.loads(Path(source).read_text())
+    if not isinstance(doc, dict) or doc.get("format") != RESULTS_FORMAT:
+        raise ValueError(f"not a {RESULTS_FORMAT} document: {source}")
+    if doc.get("version") not in RESULTS_VERSIONS_READ:
+        raise ValueError(
+            f"results version {doc.get('version')!r} is not supported "
+            f"(reads {RESULTS_VERSIONS_READ})"
+        )
+    return doc
 
 
 @dataclass(frozen=True)

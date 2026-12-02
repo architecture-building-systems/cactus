@@ -3,6 +3,7 @@
     cactus check LAYOUT
     cactus library
     cactus run LAYOUT --weather EPW --out DIR [irradiance source] [options]
+    cactus report RESULTS --layout LAYOUT --out PDF [--compare LABEL=RESULTS ...] [--title T]
 
 Irradiance source, one of:
     --unshaded                       weather file only, no shading
@@ -12,7 +13,8 @@ Irradiance source, one of:
     --scene RAD [RAD ...]            run Radiance on the layout's cells
 
 ``run`` writes ``results.json`` (format ``cactus-results``) and ``hourly.csv``
-to ``--out`` and prints the summary.
+to ``--out`` and prints the summary. ``report`` writes the standard PDF report
+(needs the ``report`` extra: ``pip install "solar-cactus[report]"``).
 """
 
 import argparse
@@ -24,7 +26,7 @@ from pathlib import Path
 import numpy as np
 
 from . import __version__
-from .analysis import results_document
+from .analysis import results_document, run_inputs
 from .conditions import conditions_from_sensors, conditions_unshaded
 from .devices import library
 from .layout import read_layout
@@ -88,11 +90,14 @@ def cmd_run(args) -> int:
     sources = sum([args.unshaded, args.sensors is not None, args.scene is not None])
     if sources != 1:
         raise ValueError("give exactly one of --unshaded, --sensors or --scene")
+    radiance_report = None
     if args.unshaded:
+        source = "unshaded"
         cond = conditions_unshaded(layout, weather, albedo=args.albedo, hours=hours)
     elif args.sensors is not None:
         if args.direct is None or args.diffuse is None:
             raise ValueError("--sensors needs --direct and --diffuse")
+        source = "sensors"
         pts = np.loadtxt(args.sensors)[:, :3]
         cond = conditions_from_sensors(
             layout,
@@ -107,13 +112,17 @@ def cmd_run(args) -> int:
     else:
         from .radiance import annual_irradiance
 
+        source = "radiance"
+        work = Path(args.out) / "radiance"
         direct, diffuse = annual_irradiance(
             layout,
             weather,
             args.scene,
-            Path(args.out) / "radiance",
+            work,
             radiance_bin=args.radiance_bin,
         )
+        if (work / "radiance.json").exists():
+            radiance_report = json.loads((work / "radiance.json").read_text())
         cond = conditions_from_sensors(
             layout, weather, None, direct, diffuse, hours=hours
         )
@@ -124,7 +133,15 @@ def cmd_run(args) -> int:
         module_level=not args.no_module_level,
     )
     hours_per_step = len(weather.times) / max(len(hours), 1)
-    doc = results_document(result, layout, hours_per_step, warns)
+    inputs = run_inputs(
+        args.weather,
+        args.layout,
+        source,
+        every_day=args.every_day,
+        radiance=radiance_report,
+        days=[int(d) for d in args.days.split(",")] if args.days else None,
+    )
+    doc = results_document(result, layout, hours_per_step, warns, inputs)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / "results.json").write_text(json.dumps(doc, indent=1, allow_nan=False))
@@ -141,6 +158,33 @@ def cmd_run(args) -> int:
     for w in warns:
         print(f"warning: {w}")
     print(f"wrote {out / 'results.json'}")
+    return 0
+
+
+def _compare_pairs(items) -> dict:
+    out = {}
+    for item in items or ():
+        label, sep, path = item.partition("=")
+        if not sep or not label or not path:
+            raise ValueError(f"--compare takes LABEL=RESULTS.json, got {item!r}")
+        if label in out:
+            raise ValueError(f"--compare label {label!r} given twice")
+        out[label] = Path(path)
+    return out
+
+
+def cmd_report(args) -> int:
+    compare = _compare_pairs(args.compare)
+    from .report import make_report
+
+    out = make_report(
+        Path(args.results),
+        Path(args.layout),
+        Path(args.out),
+        compare=compare,
+        title=args.title,
+    )
+    print(f"wrote {out}")
     return 0
 
 
@@ -180,6 +224,18 @@ def main(argv=None) -> int:
         "--no-module-level", action="store_true", help="skip per-module ideal power"
     )
     p.set_defaults(func=cmd_run)
+    p = sub.add_parser("report", help="standard PDF report from a results file")
+    p.add_argument("results", help="results.json of the main run (version 2)")
+    p.add_argument("--layout", required=True, help="the layout file of the run")
+    p.add_argument("--out", required=True, help="PDF to write")
+    p.add_argument(
+        "--compare",
+        nargs="+",
+        metavar="LABEL=RESULTS",
+        help="other runs of the same modules, each with a label",
+    )
+    p.add_argument("--title", help="report title (default: the results file's folder)")
+    p.set_defaults(func=cmd_report)
     args = parser.parse_args(argv)
     try:
         return args.func(args)

@@ -7,7 +7,7 @@
 Reads the files ``scenario.py`` wrote into OUT. Writes OUT/radiance/ (the
 Radiance run, reused when it exists), OUT/<wiring>_<shaded|unshaded>/
 results.json, OUT/summary.json and OUT/modules.json (energy per module, for
-drawing). ``--quick`` runs Radiance with one ambient bounce to check the scene
+drawing). ``report.py`` turns these into the PDF report. ``--quick`` runs Radiance with one ambient bounce to check the scene
 first. ``--sun-method dds`` runs the slower sun-coefficient method instead of
 the traced sun, for comparison (ADR-007).
 """
@@ -19,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-from cactus.analysis import results_document
+from cactus.analysis import results_document, run_inputs
 from cactus.conditions import conditions_from_sensors, conditions_unshaded
 from cactus.layout import read_layout
 from cactus.radiance import RadianceSettings, annual_irradiance
@@ -97,7 +97,14 @@ def main():
                 workers=args.workers,
                 module_level=(w == "optimisers"),
             )
-            doc = results_document(res, lay, scale)
+            inputs = run_inputs(
+                args.weather,
+                out / f"layout_{w}.json",
+                "radiance" if shading == "shaded" else "unshaded",
+                every_day=args.every_day,
+                radiance=summary["radiance"] if shading == "shaded" else None,
+            )
+            doc = results_document(res, lay, scale, inputs=inputs)
             d = out / f"{w}_{shading}"
             d.mkdir(exist_ok=True)
             (d / "results.json").write_text(json.dumps(doc, indent=1))

@@ -30,6 +30,7 @@ uv run ruff format      # format
 uv run cactus library   # built-in module types
 uv run cactus check LAYOUT.json
 uv run cactus run LAYOUT.json --weather FILE.epw --out DIR --unshaded [--every-day 7]
+uv run --extra report cactus report DIR/results.json --layout LAYOUT.json --out report.pdf [--compare LABEL=OTHER.json ...]
 uv run --with pyarrow --with openpyxl python scripts/r3_shade_happens.py --help   # reference case R3
 uv run python scripts/build_module_library.py   # rebuild src/cactus/data/module_library.json
 ```
@@ -53,17 +54,19 @@ src/cactus/weather.py            EPW reader (time-zone aware, mid-hour), solar p
 src/cactus/conditions.py         cell irradiance (sensor mapping, angular loss) and temperature; unshaded mode
 src/cactus/simulate.py           simulate: every lit hour, in processes
 src/cactus/radiance.py           annual direct and diffuse irradiance at cells with Radiance: two-phase DDS, traced or DDS sun (ADR-007)
-src/cactus/analysis.py           summary, results file (cactus-results v1), embodied carbon, carbon payback
+src/cactus/analysis.py           summary, results file (cactus-results v2, reads v1), run_inputs, embodied carbon, carbon payback
+src/cactus/report/               PDF report (ADR-008): __init__ make_report, layout (page grid, type), figures (blocks, tables), unfold (surfaces to 2D)
+src/cactus/data/fonts/           Inter Regular and SemiBold, OFL.txt (report typeface)
 src/cactus/panelizer.py          modules on rectangular surfaces, without Rhino
 src/cactus/legacy.py             one-off reader for IPV_Workbench panelizer pickles
 src/cactus/cli.py                the cactus command
 grasshopper/                     Grasshopper components (standard library only) and cactus_gh.py
 scripts/                         library builder, reference case R3
-tests/                           pytest (electrical/, topology/, test_pipeline.py)
+tests/                           pytest (electrical/, topology/, test_pipeline.py, test_report.py)
 docs/decisions/, docs/plans/     decision records, plans
 ```
 
-Pipeline: layout file (Grasshopper or `panelizer`) + EPW -> `conditions_*` (Radiance results, `radiance`, or unshaded) -> `simulate` (per hour: `evaluate_cells` on one grid -> tree walk -> `solve_power`) -> `analysis.results_document` -> results file.
+Pipeline: layout file (Grasshopper or `panelizer`) + EPW -> `conditions_*` (Radiance results, `radiance`, or unshaded) -> `simulate` (per hour: `evaluate_cells` on one grid -> tree walk -> `solve_power`) -> `analysis.results_document` -> results file -> `report.make_report` (PDF, optional extra `report`).
 
 ## Invariants
 
@@ -86,7 +89,7 @@ Front ends and CACTUS exchange files (ADR-001, ADR-005). Both sides change toget
 |---|---|---|---|---|
 | Layout | `cactus-layout` 1 | `src/cactus/layout.py` (module docstring) | `grasshopper/cactus_gh.py`, `cactus.panelizer` | `cactus check`, `cactus run` |
 | Topology (inside the layout) | `cactus-topology` 1 (0 read) | `src/cactus/topology/serialise.py` | same | same |
-| Results | `cactus-results` 1 | `src/cactus/analysis.py` (`results_document`) | `cactus run` | `grasshopper/cactus_gh.py` |
+| Results | `cactus-results` 2 (1 read; ADR-008) | `src/cactus/analysis.py` (module docstring, `results_document`, `read_results`) | `cactus run`, `examples/zurich_street/run.py` | `grasshopper/cactus_gh.py`, `cactus report` |
 | Module library | `cactus-module-library` 1 | `src/cactus/devices.py` | `scripts/build_module_library.py` | `cactus.devices` |
 
 Cell order inside a module is the depth-first order of its type's `Cells` leaves. Built-in types from `bypass_circuit` have consecutive cells per bypass group; the panelizer numbers cells column by column.

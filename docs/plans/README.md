@@ -8,7 +8,7 @@ One file per piece of work. Status values: Draft, Approved, In progress, Built (
 | [electrical-core.md](electrical-core.md) | Done (ADR-004, PR #2) | `phase-1-electrical-core` | Phase 1, closed 2026-11-11. |
 | [topology.md](topology.md) | Built (awaiting review) | `build-v0.1` | Phase 2a. Questions in section 8 answered with defaults, to confirm. |
 | [build-v0.1.md](build-v0.1.md) | Built (awaiting review) | `build-v0.1` | Phases 2b to 8 in one plan (Justin, 2026-12-01: "finish the entire build"). Decisions to review in section 9; not done in section 10. |
-| [report.md](report.md) | Approved | `report` | Standard PDF report (one page + appendix, 2D map, neutral, Inter); needs results version 2. Ready to hand off. |
+| [report.md](report.md) | Built (awaiting review) | `report` | Standard PDF report and results version 2 (ADR-008, Proposed). Justin to look at the Zurich report; choices to confirm in section 8. |
 
 ## How work is split between sessions
 

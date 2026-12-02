@@ -28,6 +28,8 @@ class SimulationResult:
     output power (n_times,). ``modules``: (n_times, n_modules) maximum power of
     each module on its own, or ``None`` if not requested; its row sum is the
     ideal module-level output. ``module_names`` in topology order.
+    ``module_irradiance``: (n_times, n_modules) mean effective irradiance of
+    each module's cells (W/m2), at every step including unlit ones.
     """
 
     times: pd.DatetimeIndex
@@ -36,6 +38,7 @@ class SimulationResult:
     modules: np.ndarray | None
     module_names: tuple
     version: str = __version__
+    module_irradiance: np.ndarray | None = None
 
     @property
     def energy_kwh(self) -> float:
@@ -122,4 +125,12 @@ def simulate(
             conv.setdefault(path, np.zeros(n_t))[b] = values
         if module_level:
             mods[b] = m
-    return SimulationResult(conditions.times, power, conv, mods, names)
+    module_irr = np.empty((n_t, len(names)))
+    for k, m in enumerate(topology.modules):
+        n = topology.module_type(m.module_type).n_cells
+        module_irr[:, k] = conditions.irradiance[
+            :, m.first_cell : m.first_cell + n
+        ].mean(axis=1)
+    return SimulationResult(
+        conditions.times, power, conv, mods, names, module_irradiance=module_irr
+    )

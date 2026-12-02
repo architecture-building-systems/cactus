@@ -1,6 +1,6 @@
 # Standard report (PDF) plan
 
-Status: Approved
+Status: Built (awaiting review)
 Date: 2026-12-01. Code checked at cactus `example-zurich-street` (from `build-v0.1` 6ba5e30, plus the ADR-007 Radiance change).
 Branch for the work: `report`, created from `example-zurich-street` (it needs ADR-007 and the example)
 Depends on: `build-v0.1.md` (Built), ADR-007.
@@ -104,4 +104,57 @@ Answers (Justin, 2026-12-01):
 
 
 ## 8. Build report
-Filled in by the building session.
+Built 2026-12-01/02 on branch `report` (from `example-zurich-street` 18e6dad). Work done in the cloud container (device shell disk full) and on the Mac through Rhino's Python; files copied back and checked byte for byte.
+
+### Done
+- Results version 2 (`analysis.py`): `hours_per_step`, `hours`, `hourly_w`, `inputs`, `modules[*].irradiation_kwh_m2`; `run_inputs` (hashes, source, sampling), `read_results` (versions 1 and 2, raises otherwise), format in the module docstring. `SimulationResult.module_irradiance` added in `simulate.py` (mean cell irradiance per module, every step). `conditions.py` unchanged.
+- `cactus.report`: `make_report`, `layout.py` (A4, 12 columns, 4 mm baseline, Inter, greys), `figures.py` (key figures, energy per run, monthly, hourly heatmap, surface map, footer, appendix tables), `unfold.py`. Appendix tables flow through two columns per page.
+- `cactus report` subcommand (`--compare LABEL=RESULTS ...`, `--title`); `cactus run` now writes `inputs`.
+- Inter 4.1 Regular and SemiBold TTF plus `OFL.txt` in `src/cactus/data/fonts/` (from the rsms/inter v4.1 release zip, unmodified).
+- `pyproject.toml`: extra `report = ["matplotlib"]`; dev group gets `pypdf` and `matplotlib`.
+- Example: `run.py` records `inputs`; new `report.py` (main run central shaded, the other five compared); README updated. PDF not committed.
+- ADR-008 (status Proposed, for review). AGENTS.md: commands, layout, pipeline, results contract row.
+- Tests `tests/test_report.py`: `test_results_v2_fields`, `test_results_v1_still_read`, `test_unfold_facade_and_roof`, `test_unfold_refuses_non_planar`, `test_hourly_heatmap_sums`, `test_report_pdf`, `test_report_cli`, `test_report_refuses_mismatched_layouts`. The tests were written before the code, but their first run was after the code existed, so I did not see them fail first.
+
+### Checks
+Cloud container (Python 3.13, uv):
+```
+uv sync: Checked 28 packages
+uv run pytest: 98 passed, 1 skipped, 10 warnings in 45.22s
+uv run ruff check: All checks passed!
+uv run ruff format --check: 67 files already formatted
+```
+Mac (repo `.venv`, run through Rhino's Python):
+```
+98 passed, 1 skipped, 10 warnings in 17.39s
+All checks passed!
+67 files already formatted
+```
+The skip on both is `tests/test_pipeline.py:442` (Radiance not installed): not on the container, and on the Mac the subprocess PATH lacked `/usr/local/radiance/bin`. Not rerun with Radiance on PATH.
+
+Real run: `run.py .local/zurich_street --weather ~/Nextcloud/Projects/26_shade_happens/zrh.epw` (its DNI and DHI match the stored `radiance/sky.wea` exactly; the other `zrh.epw` copies on the Mac differ), reusing the stored Radiance results, then `report.py`. Energies reproduce `results.md` to the kWh: central 10031, string 10339, optimisers 11038, unshaded 16263 / 16286 / 16041 kWh. Report: 3 pages, 77 kB, at `.local/zurich_street/report.pdf`. Results files are about 210 kB each.
+
+Not done: **Justin has not yet looked at the report** (part of "finished means").
+
+### Choices the plan did not fix (please confirm)
+1. **Unfold axis.** The plan says horizontal = normal x up. That mirrors the drawing seen from outside, and contradicts `panelizer.Surface` (up x normal, "left to right seen from outside"). I followed the code: up x normal. On a horizontal surface the horizontal axis is east and vertical north.
+2. Module outline: the rectangle around the cell centres widened by half the cell pitch; a module with a single row or column of cells borrows the pitch of the other axis. Modules are assumed aligned with the surface axes.
+3. Planarity: each cell normal against the surface's mean normal (5 degrees), not pairwise. Modules with no surface name are grouped as "(no surface)".
+4. Surfaces stacked vertically on the map, highest first; one colour scale over all modules.
+5. Main run label: the results file's folder name when the file is `results.json`, otherwise its stem; default title is that label. No `--label` option for the main run.
+6. Shaded/unshaded pairing by layout SHA-256 in `inputs`; "best wiring" compares runs with the main run's irradiance source and weather hash.
+7. Footer gets the layout as a third argument (`footer(ax, doc, layout)`) to show angular loss, NOCT and converter efficiencies.
+8. `results_document` raises if the result has no module irradiance; `inputs=None` writes `null` and the report prints "not recorded".
+9. `hourly_w` at full precision: rounding breaks the rel 1e-9 sum test.
+10. Carbon block left out: `make_report` has no carbon argument and section 4.4 puts carbon factors out of scope.
+
+### Notes (not changed)
+- Font size is about 830 kB, not the 300 kB in the critique; subsetting would cut it but modifies the font files.
+- With six runs the monthly legend is crowded (five lines in two greys and four dash styles). The look is for Justin to judge.
+- On the example the roof saturates the map's colour scale and the facade spread shows only in light greys; a per-surface scale would show more but breaks the one shared scale in the plan.
+- `grasshopper/cactus_gh.py` reads version 2 unchanged (checks `format` only); `test_cli_and_grasshopper` covers it.
+- Sampled runs leave white days in the heatmap by design.
+
+### Questions back to planning
+1. Confirm item 1 (unfold axis follows the panelizer, against the plan text).
+2. Should the main run get its own label (`--label`) instead of the folder name?
